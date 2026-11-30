@@ -566,6 +566,7 @@
             <div class="field"><label>Boîte postale</label><input id="s-bp" type="text" placeholder="787 - FES"></div>
             <div class="field"><label>Téléphone</label><input id="s-tel" type="text" placeholder="05 35 .. .. .."></div>
           </div>
+          <div class="field"><label>Email</label><input id="s-email" type="text" placeholder="contact@techhome.ma"></div>
           <div class="field"><label>Représentant par défaut</label><input id="s-rep" type="text" placeholder="MAGASIN"></div>
           <div class="divider"></div>
           <div class="section-title">Client par défaut</div>
@@ -1294,6 +1295,7 @@ function docHTML(b, opts){
       ${settings.addr?`<div class="d-addr">${esc(settings.addr)}</div>`:''}
       ${settings.bp?`<div class="d-bp">BOITE POSTALE : ${esc(settings.bp)}</div>`:''}
       ${settings.tel?`<div class="d-addr">Tél : ${esc(settings.tel)}</div>`:''}
+      ${settings.email?`<div class="d-addr">Email : ${esc(settings.email)}</div>`:''}
       ${ids.length?`<div class="d-ids">${ids.join(' &nbsp;·&nbsp; ')}</div>`:''}
     </div>
     <div class="dhead-r">
@@ -1892,6 +1894,7 @@ function fillSettings(){
   document.getElementById('s-addr').value=settings.addr||'';
   document.getElementById('s-bp').value=settings.bp||'';
   document.getElementById('s-tel').value=settings.tel||'';
+  document.getElementById('s-email').value=settings.email||'';
   document.getElementById('s-rep').value=settings.rep||'';
   document.getElementById('s-ice').value=settings.ice||'';
   document.getElementById('s-if').value=settings.if||'';
@@ -1916,6 +1919,7 @@ document.getElementById('s-save').addEventListener('click',()=>{
   settings.addr=document.getElementById('s-addr').value.trim();
   settings.bp=document.getElementById('s-bp').value.trim();
   settings.tel=document.getElementById('s-tel').value.trim();
+  settings.email=document.getElementById('s-email').value.trim();
   settings.rep=document.getElementById('s-rep').value.trim();
   settings.ice=document.getElementById('s-ice').value.trim();
   settings.if=document.getElementById('s-if').value.trim();
@@ -2314,6 +2318,7 @@ function garDocHTML(g){
       ${settings.addr?`<div class="d-addr">${esc(settings.addr)}</div>`:''}
       ${settings.bp?`<div class="d-bp">BOITE POSTALE : ${esc(settings.bp)}</div>`:''}
       ${settings.tel?`<div class="d-addr">Tél : ${esc(settings.tel)}</div>`:''}
+      ${settings.email?`<div class="d-addr">Email : ${esc(settings.email)}</div>`:''}
       ${ids.length?`<div class="d-ids">${ids.join(' &nbsp;·&nbsp; ')}</div>`:''}
     </div>
   </div>
