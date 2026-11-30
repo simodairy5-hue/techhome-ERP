@@ -989,7 +989,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
   t.classList.add('active');
   document.getElementById('view-'+t.dataset.view).classList.add('active');
   if(t.dataset.view==='parametres' && typeof renderGdRefSelect==='function') renderGdRefSelect();
-  if(t.dataset.view==='garantie' && typeof garProdSelect==='function') garProdSelect();
+  if(t.dataset.view==='garantie' && typeof garProdSelect==='function'){ garProdSelect(); try{renderGarDoc();}catch(e){} }
   if(t.dataset.view==='stock' && typeof renderStock==='function') renderStock();
 }));
 
@@ -1932,7 +1932,7 @@ document.getElementById('s-save').addEventListener('click',()=>{
     ville:document.getElementById('s-cli-ville').value.trim()
   };
   save(KEY.set,settings);
-  renderDoc(); toast('Paramètres enregistrés ✓');
+  renderDoc(); try{renderGarDoc();}catch(e){} toast('Paramètres enregistrés ✓');
 });
 
 /* ---- Sauvegarde / restauration ---- */
