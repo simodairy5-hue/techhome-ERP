@@ -677,7 +677,8 @@
             <div class="section-title">Produit</div>
             <div class="field">
               <label>Produit du catalogue</label>
-              <select id="g-prod"><option value="">— Saisie manuelle —</option></select>
+              <input id="g-prod" list="g-prod-dl" type="text" placeholder="🔍 Chercher ou taper une référence…" autocomplete="off">
+              <datalist id="g-prod-dl"></datalist>
             </div>
             <div class="row">
               <div class="field" style="max-width:120px"><label>Référence</label><input id="g-ref" type="text" placeholder="VT995"></div>
@@ -2247,17 +2248,17 @@ document.getElementById('imp-add').onclick=()=>{
    GARANTIE
 ============================================================ */
 function garProdSelect(){
-  const sel=document.getElementById('g-prod');
-  sel.innerHTML='<option value="">— Saisie manuelle —</option>'+
-    products.map((p,i)=>`<option value="${i}">${esc(p.ref)} — ${esc(p.des)}</option>`).join('');
+  // uniquement les produits réellement en stock (pas l'ancien catalogue / produits fantômes)
+  const dl=document.getElementById('g-prod-dl'); if(!dl) return;
+  dl.innerHTML=bcProducts().map(p=>`<option value="${esc(p.ref)}">${esc(p.ref)}${p.des?' — '+esc(p.des):''}</option>`).join('');
 }
 document.getElementById('g-prod').addEventListener('change',e=>{
-  const i=e.target.value; if(i==='') return;
-  const p=products[i];
-  document.getElementById('g-ref').value=p.ref||'';
+  const v=(e.target.value||'').trim(); if(!v) return;
+  const p=bcProducts().find(x=>resolveKey(x.ref)===resolveKey(v)) || {ref:v,des:''};
+  document.getElementById('g-ref').value=p.ref||v;
   document.getElementById('g-des').value=p.des||'';
   // applique la durée définie pour cette référence
-  const d=dureePourRef(p.ref);
+  const d=dureePourRef(p.ref||v);
   const std=['3 mois','6 mois','1 an','2 ans','Sans garantie'];
   if(std.includes(d)){ document.getElementById('g-duree').value=d; document.getElementById('g-duree-custom-field').style.display='none'; }
   else{ document.getElementById('g-duree').value='__custom'; document.getElementById('g-duree-custom-field').style.display='block'; document.getElementById('g-duree-custom').value=d; }
