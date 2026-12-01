@@ -1045,8 +1045,10 @@ function renderFormLines(){
   let banner=horsRefs.length?`<div style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${horsRefs.length} produit(s) hors catalogue : ${horsRefs.map(esc).join(', ')} — ajoute-les dans l'onglet Catalogue pour appliquer ton prix de vente.</div>`:'';
   const nbLots=new Set(current.lignes.filter(l=>l.lot).map(l=>l.cmd)).size;
   if(nbLots) banner+=`<div style="background:#e6f5f3;color:#0b7a70;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">📦 ${nbLots} commande(s) à plusieurs articles — 1 ligne par article, même N° de commande.</div>`;
-  const nbUnk=current.lignes.filter(l=>!(l.ref&&String(l.ref).trim())).length;
-  if(nbUnk) banner+=`<div style="background:#fee2e2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${nbUnk} ligne(s) sans référence — corrige-les avec ✎ (repérées par un point rouge).</div>`;
+  const knownKeys=new Set(bcProducts().map(p=>resolveKey(p.ref)));   // produits réellement dans le stock
+  const lineKnown=l=>!!(l.ref&&String(l.ref).trim()) && knownKeys.has(resolveKey(l.ref));
+  const nbUnk=current.lignes.filter(l=>!lineKnown(l)).length;
+  if(nbUnk) banner+=`<div style="background:#fee2e2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${nbUnk} ligne(s) non reconnue(s) — sans référence ou absente du stock. Corrige-les avec ✎ (point rouge).</div>`;
   const sortCtl=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px;font-size:12px;color:var(--muted)">
       <span style="font-weight:600">Tri auto : croissant ↑</span>
       <button class="btn btn-ghost btn-sm" id="sort-desc">Inverser ↓</button></div>`;
@@ -1054,12 +1056,13 @@ function renderFormLines(){
       <div>Produit</div><div class="tcenter">Qté</div>${P?'<div class="tcenter">P.U.</div><div class="tright">Montant</div>':''}<div></div></div>`;
   box.innerHTML=banner+sortCtl+head+current.lignes.map((l,i)=>{
     const hasRef=!!(l.ref&&String(l.ref).trim());
-    const unk=!hasRef;                          // point rouge UNIQUEMENT si aucune référence
-    const hors=P && hasRef && !bcIsKnown(l.ref);// orange = réf pas (encore) dans le stock
+    const known=lineKnown(l);
+    const unk=!known;                           // point rouge = pas de réf OU réf non reconnue (absente du stock)
+    const hors=false;                           // (fusionné dans le point rouge « non reconnu »)
     const grp=hasRef && !!splitLoose(l.des);    // libellé « … et … » → peut-être 2 produits
     return `
       <div class="line-row" style="grid-template-columns:${grid}">
-        <div class="ld"><div>${grp?'<span style="color:#b45309;font-weight:800" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ </span>':''}${unk?'<span style="color:#b91c1c" title="Référence non reconnue">● </span>':(hors?'<span style="color:#b45309" title="Hors catalogue">● </span>':'')}${esc(l.des)||'<i>(sans nom)</i>'}</div><div class="ref">${grp?'<span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Peut contenir 2 produits">⚠ 2 produits ?</span> ':''}${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
+        <div class="ld"><div>${grp?'<span style="color:#b45309;font-weight:800" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ </span>':''}${unk?`<span style="color:#b91c1c" title="${hasRef?'Produit non reconnu — réf absente du stock':'Aucune référence'}">● </span>`:''}${esc(l.des)||'<i>(sans nom)</i>'}</div><div class="ref">${grp?'<span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Peut contenir 2 produits">⚠ 2 produits ?</span> ':''}${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
         <input type="number" min="1" value="${l.qte}" data-q="${i}" title="Quantité">
         ${P?`<input type="number" min="0" step="0.01" value="${Math.round((+l.pu||0)*100)/100}" data-p="${i}" title="Prix unitaire">
         <div class="ld tright" data-mt="${i}" style="font-weight:700">${fmt(l.qte*l.pu)}</div>`:''}
