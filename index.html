@@ -2241,16 +2241,24 @@ function applyCatalogPrices(){
 document.getElementById('btn-tarif').onclick=applyCatalogPrices;
 
 /* trie les lignes par N° de commande, dans le sens demandé (asc = croissant, sinon décroissant) */
+/* valeur numérique triable d'un N° de commande : « 26n667 » → 26000667 (gère aussi « 05.26 ») */
+function cmdNum(cmd){
+  const s=String(cmd||'');
+  const m=s.match(/(\d+)\D+(\d+)/);
+  if(m) return parseInt(m[1],10)*1000000 + parseInt(m[2],10);
+  const f=parseFloat(s);
+  return isNaN(f)?NaN:f;
+}
 function doSort(asc,silent){
   if(current.lignes.length<2){ if(!silent) toast('Pas assez de lignes à trier',true); return; }
   current.lignes.sort((a,b)=>{
-    const na=parseFloat(a.cmd), nb=parseFloat(b.cmd);
+    const na=cmdNum(a.cmd), nb=cmdNum(b.cmd);
     const ah=!isNaN(na), bh=!isNaN(nb);
     if(ah&&!bh) return -1;              // lignes sans N° toujours à la fin
     if(!ah&&bh) return 1;
     if(!ah&&!bh) return 0;
     if(na!==nb) return asc ? na-nb : nb-na;
-    return (a.lotPos||0)-(b.lotPos||0); // même commande → garder l'ordre des articles du lot
+    return 0;                          // même N° → ordre d'insertion conservé (tri stable) : l'ajout reste juste en dessous
   });
   if(silent) return;
   renderFormLines(); renderDoc();
