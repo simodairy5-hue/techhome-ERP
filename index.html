@@ -1474,7 +1474,11 @@ function renderHistorique(){
   document.getElementById('hist-table').style.display=bons.length?'table':'none';
   tb.innerHTML=bons.map(b=>{
     const open=histExpanded.has(b.id);
+    (b.lignes||[]).forEach(l=>{ if(!l.lid) l.lid=uid(); });
     const nbAnn=(b.lignes||[]).filter(l=>l.annule).length;
+    const issues=bonIssues(b);
+    const nIssue=issues.grouped.length+issues.unknown.length;
+    const warnBon=nIssue?`<button class="bon-warn" data-warn="${b.id}" title="Commande à vérifier" style="margin-left:6px;border:none;background:#fef2f2;color:#b42318;border-radius:6px;padding:3px 8px;font-weight:700;font-size:11px;cursor:pointer">⚠ À vérifier</button>`:'';
     const stockCell = b.archived
       ? `<span class="cmd-badge" style="background:#eef2f7;color:#475569">📦 Déjà compté (ancien)</span><br><button class="btn btn-ghost btn-sm" data-unarch="${b.id}" style="margin-top:4px;font-size:11px">Déverrouiller</button>`
       : b.stockDone
@@ -1484,7 +1488,7 @@ function renderHistorique(){
     const triBon=nAud?`<button class="audit-tri" data-audit="bon" data-id="${b.id}" title="Voir les modifications de ce bon" style="margin-left:6px;border:none;background:#fff7ed;color:#b45309;border-radius:6px;padding:3px 7px;font-weight:700;font-size:11px;cursor:pointer">⚠ ${nAud}</button>`:'';
     let main=`
     <tr>
-      <td style="white-space:nowrap"><span class="pill">${esc(b.num)||'—'}</span><button class="btn btn-sm hist-exp" data-exp="${b.id}" style="margin-left:8px;padding:4px 10px;font-weight:700;border-radius:8px;border:1px solid #0b7a70;background:${open?'#0b7a70':'#e6f5f3'};color:${open?'#fff':'#0b7a70'}">${open?'▾ Masquer':'▸ Détails'}</button>${triBon}</td>
+      <td style="white-space:nowrap"><span class="pill">${esc(b.num)||'—'}</span><button class="btn btn-sm hist-exp" data-exp="${b.id}" style="margin-left:8px;padding:4px 10px;font-weight:700;border-radius:8px;border:1px solid #0b7a70;background:${open?'#0b7a70':'#e6f5f3'};color:${open?'#fff':'#0b7a70'}">${open?'▾ Masquer':'▸ Détails'}</button>${triBon}${warnBon}</td>
       <td>${frDate(b.date)}</td>
       <td>${esc(b.client.nom)}${b.client.prenom?' '+esc(b.client.prenom):''}${b.client.ville?' · '+esc(b.client.ville):''}${b.client.tel?'<div style="font-size:11px;color:var(--muted)">'+esc(b.client.tel)+'</div>':''}</td>
       <td class="tcenter">${b.lignes.length}</td>
@@ -1507,13 +1511,19 @@ function renderHistorique(){
               ? `<button class="btn btn-ghost btn-sm" data-restore="1" data-bid="${b.id}" data-lid="${l.lid}">Rétablir</button>`
               : `<button class="btn btn-ghost btn-sm" data-cancel="1" data-bid="${b.id}" data-lid="${l.lid}">Annuler</button>`)
           : '';
-        const act = annAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
+        const grouped   = !cancelled && !!l.ref && !!splitCombined(l.des);
+        const unknownRef= !cancelled && (!l.ref || !String(l.ref).trim());
+        const lineWarn  = grouped
+          ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309">⚠ groupée</span>'
+          : (unknownRef ? ' <span class="cmd-badge" style="background:#fef2f2;color:#b42318">⚠ réf ?</span>' : '');
+        const splitAct = grouped ? ` <button class="btn btn-ghost btn-sm" data-split="1" data-bid="${b.id}" data-lid="${l.lid}" style="color:#b45309;border-color:#f59e0b">Séparer</button>` : '';
+        const act = annAct + splitAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
         const statut = cancelled
           ? '<span class="cmd-badge" style="background:#fde8e8;color:#b42318">Annulée</span>'+(l.annuleMotif?' <span style="color:#b42318;font-size:11px">· '+esc(l.annuleMotif)+'</span>':'')
           : (b.stockDone ? '<span class="cmd-badge" style="background:#e6f5f3;color:#0b7a70">Livrée</span>' : '—');
         return `<tr style="${cancelled?'opacity:.5':''}">
           <td style="font-size:12px">${esc(l.cmd||'—')}</td>
-          <td style="font-size:12px"><b>${esc(l.ref||'')}</b> <span style="color:var(--muted)">${esc(l.des||'')}</span></td>
+          <td style="font-size:12px"><b>${esc(l.ref||'')}</b> <span style="color:var(--muted)">${esc(l.des||'')}</span>${lineWarn}</td>
           <td class="tcenter" style="font-size:12px">${l.qte||0}</td>
           <td class="tcenter">${statut}</td>
           <td class="tright">${act}</td>
@@ -1528,6 +1538,8 @@ function renderHistorique(){
     return main+detail;}).join('');
   tb.querySelectorAll('[data-exp]').forEach(x=>x.onclick=()=>{ const k=x.dataset.exp; if(histExpanded.has(k))histExpanded.delete(k); else histExpanded.add(k); renderHistorique(); });
   tb.querySelectorAll('[data-audit="bon"]').forEach(x=>x.onclick=(e)=>{ e.stopPropagation(); const bb=bons.find(z=>z.id===x.dataset.id); if(bb) showAuditPopover(x,'Bon N°'+(bb.num||'?'),bonAudit(bb)); });
+  tb.querySelectorAll('[data-warn]').forEach(x=>x.onclick=(e)=>{ e.stopPropagation(); bonCheck(x.dataset.warn); });
+  tb.querySelectorAll('[data-split]').forEach(x=>x.onclick=()=>bonLineSplit(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-cancel]').forEach(x=>x.onclick=()=>bonLineCancel(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>bonLineRestore(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-ldel]').forEach(x=>x.onclick=()=>bonLineDelete(x.dataset.bid,x.dataset.lid));
@@ -1718,6 +1730,42 @@ function bonLineRestore(bonId, lid){
   logAudit('modification','Commande '+(l.cmd||l.ref||'')+' rétablie (Bon N°'+(b.num||'?')+')');
   renderStock(); renderHistorique();
   toast('Commande rétablie ✓');
+}
+/* repère les lignes à problème d'un bon : groupées (plusieurs produits) ou sans réf reconnue */
+function bonIssues(b){
+  const grouped=[], unknown=[];
+  (b.lignes||[]).forEach(l=>{
+    if(l.annule) return;
+    if(!l.ref || !String(l.ref).trim()) unknown.push(l.lid);
+    else if(splitCombined(l.des)) grouped.push(l.lid);
+  });
+  return {grouped,unknown};
+}
+/* avertissement cliquable sur l'en-tête d'un bon → ouvre le détail pour corriger */
+function bonCheck(id){
+  const b=bons.find(z=>z.id===id); if(!b) return;
+  const is=bonIssues(b);
+  let msg='Bon N°'+(b.num||'?')+' — à vérifier :\n';
+  if(is.grouped.length) msg+='\n• '+is.grouped.length+' commande(s) groupée(s) : plusieurs produits sur une même ligne. Ouvre le détail puis clique « Séparer » pour en faire 2 lignes (même N°).';
+  if(is.unknown.length) msg+='\n• '+is.unknown.length+' référence(s) non reconnue(s) : aucun code produit détecté. Ouvre le détail puis « Modifier » le bon pour saisir / relier la réf.';
+  msg+='\n\nOuvrir le détail maintenant ?';
+  if(confirm(msg)){ histExpanded.add(id); renderHistorique(); }
+}
+/* sépare une ligne groupée « A et B » en commandes distinctes (même N°), sans toucher au total */
+function bonLineSplit(bonId, lid){
+  const b=bons.find(z=>z.id===bonId); if(!b) return;
+  const idx=(b.lignes||[]).findIndex(x=>x.lid===lid); if(idx<0) return;
+  const l=b.lignes[idx];
+  const parts=splitCombined(l.des);
+  if(!parts){ toast('Rien à séparer sur cette ligne',true); return; }
+  if(!confirm('Séparer « '+(l.des||'')+' » en '+parts.length+' commandes distinctes ?\nMême N° '+(l.cmd||'')+', chacune sa référence — le stock sera décompté correctement.')) return;
+  const newLines=parts.map((p,i)=>({...l, lid:uid(), ref:p.ref, des:p.des, qte:l.qte, pu:(i===0?l.pu:0)}));
+  b.lignes.splice(idx,1,...newLines);
+  syncBonStock(b);
+  save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
+  logAudit('modification','Commande groupée séparée (Bon N°'+(b.num||'?')+') — '+parts.map(p=>p.ref).join(' + '));
+  renderStock(); renderHistorique();
+  toast('Séparée en '+parts.length+' commandes ✓');
 }
 function bonLineDelete(bonId, lid){
   const b=bons.find(z=>z.id===bonId); if(!b) return;
