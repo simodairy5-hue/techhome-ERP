@@ -792,10 +792,10 @@
     <div class="modal-h"><span id="lm-title">Modifier la ligne</span><button class="line-x" id="lm-close">×</button></div>
     <div class="modal-b" style="padding:16px 20px">
       <div class="row">
-        <div class="field" style="max-width:140px"><label>Référence</label><input id="lm-ref" type="text"></div>
+        <div class="field" style="max-width:160px"><label>Référence</label><input id="lm-ref" type="text" list="bc-prod-dl" placeholder="🔍 Choisir dans le stock…"></div>
         <div class="field"><label>N° de commande</label><input id="lm-cmd" type="text"></div>
       </div>
-      <div class="field"><label>Désignation (nom du produit)</label><input id="lm-des" type="text"></div>
+      <div class="field"><label>Désignation (nom du produit)</label><input id="lm-des" type="text"><div id="lm-prodhint" style="font-size:11px;margin-top:3px;min-height:14px"></div></div>
       <div class="row">
         <div class="field"><label>Quantité</label><input id="lm-qte" type="number" min="1"></div>
         <div class="field" id="lm-pu-field"><label>Prix unitaire (DH)</label><input id="lm-pu" type="number" min="0" step="0.01"></div>
@@ -1045,17 +1045,18 @@ function renderFormLines(){
   let banner=horsRefs.length?`<div style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${horsRefs.length} produit(s) hors catalogue : ${horsRefs.map(esc).join(', ')} — ajoute-les dans l'onglet Catalogue pour appliquer ton prix de vente.</div>`:'';
   const nbLots=new Set(current.lignes.filter(l=>l.lot).map(l=>l.cmd)).size;
   if(nbLots) banner+=`<div style="background:#e6f5f3;color:#0b7a70;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">📦 ${nbLots} commande(s) à plusieurs articles — 1 ligne par article, même N° de commande.</div>`;
-  const nbUnk=current.lignes.filter(l=>l.unknown||!l.ref).length;
-  if(nbUnk) banner+=`<div style="background:#fee2e2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${nbUnk} ligne(s) sans référence reconnue — corrige-les avec ✎ (repérées par un point rouge).</div>`;
+  const nbUnk=current.lignes.filter(l=>!(l.ref&&String(l.ref).trim())).length;
+  if(nbUnk) banner+=`<div style="background:#fee2e2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${nbUnk} ligne(s) sans référence — corrige-les avec ✎ (repérées par un point rouge).</div>`;
   const sortCtl=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px;font-size:12px;color:var(--muted)">
       <span style="font-weight:600">Tri auto : croissant ↑</span>
       <button class="btn btn-ghost btn-sm" id="sort-desc">Inverser ↓</button></div>`;
   const head=`<div class="line-row" style="grid-template-columns:${grid};border-bottom:1px solid var(--line);color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.4px;font-weight:700">
       <div>Produit</div><div class="tcenter">Qté</div>${P?'<div class="tcenter">P.U.</div><div class="tright">Montant</div>':''}<div></div></div>`;
   box.innerHTML=banner+sortCtl+head+current.lignes.map((l,i)=>{
-    const hors=P && !findCatalog(l.ref,l.des);
-    const unk=l.unknown||!l.ref;
-    const grp=!unk && !!splitLoose(l.des);     // libellé « … et … » → peut-être 2 produits
+    const hasRef=!!(l.ref&&String(l.ref).trim());
+    const unk=!hasRef;                          // point rouge UNIQUEMENT si aucune référence
+    const hors=P && hasRef && !bcIsKnown(l.ref);// orange = réf pas (encore) dans le stock
+    const grp=hasRef && !!splitLoose(l.des);    // libellé « … et … » → peut-être 2 produits
     return `
       <div class="line-row" style="grid-template-columns:${grid}">
         <div class="ld"><div>${grp?'<span style="color:#b45309;font-weight:800" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ </span>':''}${unk?'<span style="color:#b91c1c" title="Référence non reconnue">● </span>':(hors?'<span style="color:#b45309" title="Hors catalogue">● </span>':'')}${esc(l.des)||'<i>(sans nom)</i>'}</div><div class="ref">${grp?'<span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Peut contenir 2 produits">⚠ 2 produits ?</span> ':''}${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
@@ -2265,8 +2266,24 @@ function openLineEditor(i){
   document.getElementById('lm-qte').value=l.qte||1;
   document.getElementById('lm-pu').value=Math.round((+l.pu||0)*100)/100;
   document.getElementById('lm-title').textContent='Modifier la ligne';
+  renderBcProdList();                       // remplit la liste déroulante depuis le stock réel
+  lmRefSync();                              // désignation auto + indice produit connu/inconnu
   document.getElementById('line-modal').classList.add('show');
 }
+/* après choix/saisie d'une réf dans le modal : produit connu → nom depuis le catalogue + indice vert */
+function lmRefSync(){
+  const ref=document.getElementById('lm-ref').value.trim();
+  const des=document.getElementById('lm-des'), hint=document.getElementById('lm-prodhint');
+  if(ref && bcIsKnown(ref)){
+    des.value=bcProdDes(ref)||des.value;    // nom basé sur le catalogue
+    hint.innerHTML='<span style="color:#0b7a70">✓ Produit du stock</span>';
+  } else if(ref){
+    hint.innerHTML='<span style="color:#b45309">⚠ Réf absente du stock — relie-la ou crée le produit dans l\'onglet Stock</span>';
+  } else {
+    hint.innerHTML='<span style="color:#b91c1c">● Aucune référence — choisis un produit du stock</span>';
+  }
+}
+document.getElementById('lm-ref').addEventListener('input',lmRefSync);
 document.getElementById('lm-close').onclick=()=>document.getElementById('line-modal').classList.remove('show');
 document.getElementById('lm-cancel').onclick=()=>document.getElementById('line-modal').classList.remove('show');
 function lmApply(){                 // enregistre les champs du modal sur la ligne en cours
@@ -2276,6 +2293,7 @@ function lmApply(){                 // enregistre les champs du modal sur la lig
   l.des=document.getElementById('lm-des').value.trim();
   l.qte=parseInt(document.getElementById('lm-qte').value)||1;
   l.pu=parseFloat(document.getElementById('lm-pu').value)||0;
+  l.unknown = !l.ref;                // dès qu'une réf est saisie, la ligne n'est plus « non reconnue »
   return l;
 }
 document.getElementById('lm-save').onclick=()=>{
