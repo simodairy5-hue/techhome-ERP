@@ -2091,12 +2091,40 @@ function parseColisOzon(lines){
   const di=lines.findIndex(x=>/^\s*Destinataire\s*:/i.test(x));
   for(let i=di+1;i<lines.length;i++){ const m=lines[i].match(/t[ée]l[ée]phone\s*:?\s*([\d\- ]{8,})/i); if(m){ tel=m[1].replace(/\D/g,''); break; } }
   const ville=after('Ville');
-  let prod=after('Nature Du Produit').replace(/\s*À\s*domicile.*$/i,'').replace(/\s+/g,' ').trim();
+  // produit : le libellé « Nature Du Produit » peut déborder sur la/les ligne(s) suivante(s)
+  // (ex. « CHAUFFAGE CHE-91 et CHAUFFAGE » puis « CHE-70A »), et le mode de livraison
+  // (« À domicile ») peut être inséré au milieu → on recolle tout puis on nettoie.
+  let prod='';
+  const npi=lines.findIndex(x=>/^\s*Nature\s+Du\s+Produit\s*:/i.test(x));
+  if(npi>=0){
+    const parts=[lines[npi].slice(lines[npi].indexOf(':')+1)];
+    for(let i=npi+1;i<lines.length;i++){
+      const ln=(lines[i]||'').trim();
+      if(!ln) continue;
+      if(/^(CRBT|Prix|Total|CRT|C\s*\/|Tech\s*home)/i.test(ln)) break;   // champ suivant
+      if(/\d+\s*DH\b/i.test(ln) || /^\d+n\d+$/i.test(ln)) break;          // prix / N° en bas
+      if(/^(Destinataire|T[ée]l[ée]phone|Ville|Adresse|Commentaire|Date|Exp[ée]diteur)\s*:/i.test(ln)) break;
+      if(/[؀-ۿ]/.test(ln)) break;                               // ligne arabe
+      parts.push(ln);
+    }
+    prod=parts.join(' ');
+  }
+  // retire le mode de livraison inséré n'importe où dans le libellé (pas de \b : « À » n'est pas ASCII)
+  prod=prod.replace(/(?:À|A)\s*domicile|Au\s*bureau|Point\s*(?:de\s*)?relais|Ramassage|Stop\s*desk/ig,' ')
+           .replace(/\s+/g,' ').trim();
   const items=splitArticles(prod);
   const pm=text.match(/(\d+)\s*DH/); const total=pm?parseFloat(pm[1]):0;
-  const som=text.match(/\b(\d+n\d+)\b/i); const so=som?som[1]:'';
+  // N° bordereau = le numéro imprimé seul en bas de page (PAS celui d'un « echange(…) » du commentaire)
+  let so='';
+  for(let i=lines.length-1;i>=0;i--){ const m=(lines[i]||'').trim().match(/^(\d+n\d+)$/i); if(m){ so=m[1]; break; } }
+  if(!so){ const a=text.match(/\b\d+n\d+\b/ig); so=a?a[a.length-1]:''; }
+  // échange : le commentaire porte « echange(26n593) » → on note l'origine
+  const com=after('Commentaire');
+  const ech=/[ée]change/i.test(com);
+  const echo=((com.match(/(\d+n\d+)/)||[])[1])||'';
+  if(!prod && ech) prod = echo ? 'ÉCHANGE (origine '+echo+')' : 'ÉCHANGE';
   const unknown=!items.length||items.some(it=>!it.ref);
-  return {so,items,rawDes:prod,total,ville,dest,tel,track:'',ech:false,echo:'',unknown,lot:items.length>1};
+  return {so,items,rawDes:prod,total,ville,dest,tel,track:'',ech,echo,unknown,lot:items.length>1};
 }
 
 /* ---- SPEEDAF ---- */
@@ -2162,7 +2190,7 @@ function colisToRows(colisList){
     // commande combinée (« A et B ») sans réf → on l'éclate en lignes séparées, même N°
     const expanded=[];
     its.forEach(it=>{
-      if(!it.ref){
+      if(!it.ref && !/^ÉCHANGE/i.test(it.des)){      // (une ligne « ÉCHANGE … » reste sans réf à compléter)
         const parts=splitCombined(it.des);
         if(parts){ parts.forEach(p=>expanded.push({ref:p.ref,des:p.des,qte:it.qte})); return; }
         const r=extractRef(it.des);                    // rattrape une réf manquée (ex. « lecteur DVD-188 »)
@@ -2173,7 +2201,7 @@ function colisToRows(colisList){
     its=expanded;
     its.forEach((it,i)=>{
       let des=it.des;
-      if(c.ech && i===0) des += c.echo?` (ÉCHANGE — origine ${c.echo})`:' (ÉCHANGE)';
+      if(c.ech && i===0 && !/ÉCHANGE/i.test(des)) des += c.echo?` (ÉCHANGE — origine ${c.echo})`:' (ÉCHANGE)';
       rows.push({so:c.so,ref:it.ref,des,qte:it.qte,total:c.total,ville:c.ville,dest:c.dest,track:c.track,
                  lot:c.lot||its.length>1,lotSize:its.length,lotPos:i+1,unknown:!it.ref});
     });
