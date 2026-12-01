@@ -2106,12 +2106,24 @@ function parseColisSpeedaf(lines){
 function colisToRows(colisList){
   const rows=[];
   colisList.forEach(c=>{
-    const its = c.items.length ? c.items : [{ref:'',des:c.rawDes||'(produit non reconnu)',qte:1}];
+    let its = c.items.length ? c.items : [{ref:'',des:c.rawDes||'(produit non reconnu)',qte:1}];
+    // commande combinée (« A et B ») sans réf → on l'éclate en lignes séparées, même N°
+    const expanded=[];
+    its.forEach(it=>{
+      if(!it.ref){
+        const parts=splitCombined(it.des);
+        if(parts){ parts.forEach(p=>expanded.push({ref:p.ref,des:p.des,qte:it.qte})); return; }
+        const r=extractRef(it.des);                    // rattrape une réf manquée (ex. « lecteur DVD-188 »)
+        if(r && /\d/.test(r)){ expanded.push({ref:r,des:it.des,qte:it.qte}); return; }
+      }
+      expanded.push(it);
+    });
+    its=expanded;
     its.forEach((it,i)=>{
       let des=it.des;
       if(c.ech && i===0) des += c.echo?` (ÉCHANGE — origine ${c.echo})`:' (ÉCHANGE)';
       rows.push({so:c.so,ref:it.ref,des,qte:it.qte,total:c.total,ville:c.ville,dest:c.dest,track:c.track,
-                 lot:c.lot,lotSize:its.length,lotPos:i+1,unknown:!it.ref});
+                 lot:c.lot||its.length>1,lotSize:its.length,lotPos:i+1,unknown:!it.ref});
     });
   });
   return rows;
@@ -2121,17 +2133,27 @@ function colisToRows(colisList){
 function extractRef(des){
   if(!des) return '';
   des=des.trim();
-  // 1) code alphanumérique en fin de libellé (VT995, DD905BR, AIF50L…)
-  let m=des.match(/([A-Za-z]{1,6}\s?\d{2,4}[A-Za-z]{0,3})\s*$/);
-  if(m) return m[1].replace(/\s+/g,'').toUpperCase();
+  // 1) code alphanumérique en fin de libellé (VT995, DD905BR, AIF50L, CHE-91, DVD-188…)
+  let m=des.match(/([A-Za-z]{1,6}[\s-]?\d{2,4}[A-Za-z]{0,3})\s*$/);
+  if(m) return m[1].replace(/[\s-]+/g,'').toUpperCase();
   // 2) code alphanumérique n'importe où (gère les lots "VT995+VT895")
-  const all=des.match(/[A-Za-z]{1,6}\s?\d{2,4}[A-Za-z]{0,3}/g);
-  if(all) return all[all.length-1].replace(/\s+/g,'').toUpperCase();
+  const all=des.match(/[A-Za-z]{1,6}[\s-]?\d{2,4}[A-Za-z]{0,3}/g);
+  if(all) return all[all.length-1].replace(/[\s-]+/g,'').toUpperCase();
   // 3) sinon, dernier mot comme code (ex "RESERVOIR EAU BDE" → BDE)
   const tokens=des.split(/\s+/);
   const last=(tokens[tokens.length-1]||'').replace(/[^A-Za-z0-9+]/g,'');
   if(last && last.length<=8) return last.toUpperCase();
   return '';
+}
+/* éclate une désignation combinée « PRODUIT A et PRODUIT B » en plusieurs articles.
+   Ne découpe que si CHAQUE morceau donne bien une réf → évite de casser un nom qui contient « et ». */
+function splitCombined(des){
+  if(!des) return null;
+  const parts=des.split(/\s+(?:et|ET|&|\+)\s+/).map(s=>s.trim()).filter(Boolean);
+  if(parts.length<2) return null;
+  const out=parts.map(p=>({ref:extractRef(p),des:p}));
+  // n'éclate que si chaque morceau porte une vraie réf alphanumérique (avec chiffres)
+  return out.every(o=>o.ref && /\d/.test(o.ref)) ? out : null;
 }
 /* recherche un produit du catalogue par référence (robuste), sinon par code dans la désignation */
 function findCatalog(ref,des){
