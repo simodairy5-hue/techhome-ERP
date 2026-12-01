@@ -802,7 +802,7 @@
       </div>
     </div>
     <div class="modal-f">
-      <span></span>
+      <button class="btn btn-ghost" id="lm-add" style="color:#0b7a70;border-color:#0b7a70">+ Ajouter un produit (même N°)</button>
       <div style="display:flex;gap:9px">
         <button class="btn btn-ghost" id="lm-cancel">Annuler</button>
         <button class="btn btn-primary" id="lm-save">Enregistrer</button>
@@ -1055,9 +1055,10 @@ function renderFormLines(){
   box.innerHTML=banner+sortCtl+head+current.lignes.map((l,i)=>{
     const hors=P && !findCatalog(l.ref,l.des);
     const unk=l.unknown||!l.ref;
+    const grp=!unk && !!splitLoose(l.des);     // libellé « … et … » → peut-être 2 produits
     return `
       <div class="line-row" style="grid-template-columns:${grid}">
-        <div class="ld"><div>${unk?'<span style="color:#b91c1c" title="Référence non reconnue">● </span>':(hors?'<span style="color:#b45309" title="Hors catalogue">● </span>':'')}${esc(l.des)||'<i>(sans nom)</i>'}</div><div class="ref">${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
+        <div class="ld"><div>${unk?'<span style="color:#b91c1c" title="Référence non reconnue">● </span>':(hors?'<span style="color:#b45309" title="Hors catalogue">● </span>':'')}${esc(l.des)||'<i>(sans nom)</i>'}${grp?' <span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ 2 produits ?</span>':''}</div><div class="ref">${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
         <input type="number" min="1" value="${l.qte}" data-q="${i}" title="Quantité">
         ${P?`<input type="number" min="0" step="0.01" value="${Math.round((+l.pu||0)*100)/100}" data-p="${i}" title="Prix unitaire">
         <div class="ld tright" data-mt="${i}" style="font-weight:700">${fmt(l.qte*l.pu)}</div>`:''}
@@ -1515,9 +1516,8 @@ function renderHistorique(){
         const grouped   = !cancelled && !unknownRef && !!splitLoose(l.des);
         const lineWarn  = unknownRef
           ? ' <span class="cmd-badge" style="background:#fef2f2;color:#b42318">⚠ réf ?</span>'
-          : (grouped ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309">⚠ groupée</span>' : '');
-        const splitAct = grouped ? ` <button class="btn btn-ghost btn-sm" data-split="1" data-bid="${b.id}" data-lid="${l.lid}" style="color:#b45309;border-color:#f59e0b">Séparer</button>` : '';
-        const act = annAct + splitAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
+          : (grouped ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309" title="Cette ligne contient peut-être 2 produits — ouvre « Modifier » pour corriger / ajouter le 2e">⚠ 2 produits ?</span>' : '');
+        const act = annAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
         const statut = cancelled
           ? '<span class="cmd-badge" style="background:#fde8e8;color:#b42318">Annulée</span>'+(l.annuleMotif?' <span style="color:#b42318;font-size:11px">· '+esc(l.annuleMotif)+'</span>':'')
           : (b.stockDone ? '<span class="cmd-badge" style="background:#e6f5f3;color:#0b7a70">Livrée</span>' : '—');
@@ -1539,7 +1539,6 @@ function renderHistorique(){
   tb.querySelectorAll('[data-exp]').forEach(x=>x.onclick=()=>{ const k=x.dataset.exp; if(histExpanded.has(k))histExpanded.delete(k); else histExpanded.add(k); renderHistorique(); });
   tb.querySelectorAll('[data-audit="bon"]').forEach(x=>x.onclick=(e)=>{ e.stopPropagation(); const bb=bons.find(z=>z.id===x.dataset.id); if(bb) showAuditPopover(x,'Bon N°'+(bb.num||'?'),bonAudit(bb)); });
   tb.querySelectorAll('[data-warn]').forEach(x=>x.onclick=(e)=>{ e.stopPropagation(); bonCheck(x.dataset.warn); });
-  tb.querySelectorAll('[data-split]').forEach(x=>x.onclick=()=>bonLineSplit(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-cancel]').forEach(x=>x.onclick=()=>bonLineCancel(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>bonLineRestore(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-ldel]').forEach(x=>x.onclick=()=>bonLineDelete(x.dataset.bid,x.dataset.lid));
@@ -1746,27 +1745,10 @@ function bonCheck(id){
   const b=bons.find(z=>z.id===id); if(!b) return;
   const is=bonIssues(b);
   let msg='Bon N°'+(b.num||'?')+' — à vérifier :\n';
-  if(is.grouped.length) msg+='\n• '+is.grouped.length+' commande(s) groupée(s) : plusieurs produits sur une même ligne (« … et … »). Ouvre le détail puis clique « Séparer » pour en faire des lignes distinctes (même N°). Si un 2e code manque, la ligne créée sera à compléter.';
-  if(is.unknown.length) msg+='\n• '+is.unknown.length+' référence(s) non reconnue(s) : aucun code produit détecté. Ouvre le détail puis « Modifier » le bon pour saisir / relier la réf.';
+  if(is.grouped.length) msg+='\n• '+is.grouped.length+' commande(s) qui semblent contenir 2 produits (« … et … »). Clique « Modifier » sur le bon : tu pourras renommer la ligne et ajouter le 2e produit avec le même N°.';
+  if(is.unknown.length) msg+='\n• '+is.unknown.length+' référence(s) non reconnue(s). Clique « Modifier » pour saisir la réf.';
   msg+='\n\nOuvrir le détail maintenant ?';
   if(confirm(msg)){ histExpanded.add(id); renderHistorique(); }
-}
-/* sépare une ligne groupée « A et B » en commandes distinctes (même N°), sans toucher au total */
-function bonLineSplit(bonId, lid){
-  const b=bons.find(z=>z.id===bonId); if(!b) return;
-  const idx=(b.lignes||[]).findIndex(x=>x.lid===lid); if(idx<0) return;
-  const l=b.lignes[idx];
-  const parts=splitCombined(l.des)||splitLoose(l.des);
-  if(!parts){ toast('Rien à séparer sur cette ligne',true); return; }
-  const miss=parts.filter(p=>!p.ref).length;
-  if(!confirm('Séparer « '+(l.des||'')+' » en '+parts.length+' commandes distinctes ?\nMême N° '+(l.cmd||'')+(miss?'\n\n⚠ '+miss+' ligne(s) sans code — à compléter ensuite avec « Modifier ».':' — chacune sa référence, le stock sera décompté correctement.'))) return;
-  const newLines=parts.map((p,i)=>({...l, lid:uid(), ref:p.ref, des:p.des, qte:l.qte, pu:(i===0?l.pu:0)}));
-  b.lignes.splice(idx,1,...newLines);
-  syncBonStock(b);
-  save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
-  logAudit('modification','Commande groupée séparée (Bon N°'+(b.num||'?')+') — '+parts.map(p=>p.ref).join(' + '));
-  renderStock(); renderHistorique();
-  toast('Séparée en '+parts.length+' commandes ✓');
 }
 function bonLineDelete(bonId, lid){
   const b=bons.find(z=>z.id===bonId); if(!b) return;
@@ -2056,21 +2038,18 @@ function itemsToLines(items){
 /* enlève l'arabe/présentation pour récupérer les valeurs latines */
 function stripAr(s){ return (s||'').replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF\u200E\u200F✔]/g,'').replace(/\s+/g,' ').trim(); }
 
-/* découpe un libellé en articles distincts (séparés par « + » ou « et ») avec leur quantité */
+/* découpe un libellé en articles distincts (séparés par « + ») avec leur quantité.
+   Pas de découpage automatique sur « et » : une commande groupée reste 1 ligne (simple avertissement). */
 function splitArticles(raw){
-  const out=[];
-  raw.split('+').forEach(part=>{
+  return raw.split('+').map(part=>{
     let p=part.trim().replace(/\s+/g,' ');
-    if(!p) return;
+    if(!p) return null;
     let qte=1;
     const qm=p.match(/x\s*(\d+)\s*$/i);                 // multiplicateur "xN" en fin
     if(qm){ qte=parseInt(qm[1])||1; p=p.slice(0,qm.index).trim(); }
-    if(!p) return;
-    const combo=splitCombined(p);                       // « A et B » avec 2 vraies réfs → 2 articles
-    if(combo){ combo.forEach(c=>out.push({ref:c.ref,des:c.des,qte})); return; }
-    out.push({ref:extractRef(p),des:p,qte});
-  });
-  return out;
+    if(!p) return null;
+    return {ref:extractRef(p),des:p,qte};
+  }).filter(Boolean);
 }
 
 /* Aiguillage multi-transporteurs : détecte le format puis appelle le bon lecteur */
@@ -2187,18 +2166,13 @@ function colisToRows(colisList){
   const rows=[];
   colisList.forEach(c=>{
     let its = c.items.length ? c.items : [{ref:'',des:c.rawDes||'(produit non reconnu)',qte:1}];
-    // commande combinée (« A et B ») sans réf → on l'éclate en lignes séparées, même N°
-    const expanded=[];
+    // rattrape une réf manquée (ex. « lecteur DVD-188 ») — SANS découper la ligne
     its.forEach(it=>{
       if(!it.ref && !/^ÉCHANGE/i.test(it.des)){      // (une ligne « ÉCHANGE … » reste sans réf à compléter)
-        const parts=splitCombined(it.des);
-        if(parts){ parts.forEach(p=>expanded.push({ref:p.ref,des:p.des,qte:it.qte})); return; }
-        const r=extractRef(it.des);                    // rattrape une réf manquée (ex. « lecteur DVD-188 »)
-        if(r && /\d/.test(r)){ expanded.push({ref:r,des:it.des,qte:it.qte}); return; }
+        const r=extractRef(it.des);
+        if(r && /\d/.test(r)) it.ref=r;
       }
-      expanded.push(it);
     });
-    its=expanded;
     its.forEach((it,i)=>{
       let des=it.des;
       if(c.ech && i===0 && !/ÉCHANGE/i.test(des)) des += c.echo?` (ÉCHANGE — origine ${c.echo})`:' (ÉCHANGE)';
@@ -2294,17 +2268,31 @@ function openLineEditor(i){
 }
 document.getElementById('lm-close').onclick=()=>document.getElementById('line-modal').classList.remove('show');
 document.getElementById('lm-cancel').onclick=()=>document.getElementById('line-modal').classList.remove('show');
-document.getElementById('lm-save').onclick=()=>{
-  if(lineEditIdx==null) return;
+function lmApply(){                 // enregistre les champs du modal sur la ligne en cours
   const l=current.lignes[lineEditIdx];
   l.ref=document.getElementById('lm-ref').value.trim();
   l.cmd=document.getElementById('lm-cmd').value.trim();
   l.des=document.getElementById('lm-des').value.trim();
   l.qte=parseInt(document.getElementById('lm-qte').value)||1;
   l.pu=parseFloat(document.getElementById('lm-pu').value)||0;
+  return l;
+}
+document.getElementById('lm-save').onclick=()=>{
+  if(lineEditIdx==null) return;
+  lmApply();
   document.getElementById('line-modal').classList.remove('show');
   autoSort();
   renderFormLines(); renderDoc(); toast('Ligne modifiée ✓');
+};
+/* ajoute un 2e produit à la même commande (même N°) puis l'ouvre pour le remplir */
+document.getElementById('lm-add').onclick=()=>{
+  if(lineEditIdx==null) return;
+  const l=lmApply();                                      // garde d'abord les modifs en cours
+  const nl={ref:'',cmd:l.cmd,des:'',qte:1,pu:0,ville:l.ville||'',dest:l.dest||'',track:l.track||''};
+  current.lignes.splice(lineEditIdx+1,0,nl);              // nouvelle ligne juste après, même N°
+  renderFormLines(); renderDoc();
+  openLineEditor(lineEditIdx+1);                          // on l'ouvre pour saisir réf / nom / qté
+  toast('Nouveau produit — même N° '+(l.cmd||'')+' · saisis-le');
 };
 
 function renderImportModal(){
