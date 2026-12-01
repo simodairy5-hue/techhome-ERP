@@ -789,7 +789,7 @@
 <!-- Éditeur de ligne -->
 <div class="modal-bg" id="line-modal">
   <div class="modal" style="max-width:480px">
-    <div class="modal-h"><span>Modifier la ligne</span><button class="line-x" id="lm-close">×</button></div>
+    <div class="modal-h"><span id="lm-title">Modifier la ligne</span><button class="line-x" id="lm-close">×</button></div>
     <div class="modal-b" style="padding:16px 20px">
       <div class="row">
         <div class="field" style="max-width:140px"><label>Référence</label><input id="lm-ref" type="text"></div>
@@ -1058,7 +1058,7 @@ function renderFormLines(){
     const grp=!unk && !!splitLoose(l.des);     // libellé « … et … » → peut-être 2 produits
     return `
       <div class="line-row" style="grid-template-columns:${grid}">
-        <div class="ld"><div>${unk?'<span style="color:#b91c1c" title="Référence non reconnue">● </span>':(hors?'<span style="color:#b45309" title="Hors catalogue">● </span>':'')}${esc(l.des)||'<i>(sans nom)</i>'}${grp?' <span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ 2 produits ?</span>':''}</div><div class="ref">${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
+        <div class="ld"><div>${grp?'<span style="color:#b45309;font-weight:800" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ </span>':''}${unk?'<span style="color:#b91c1c" title="Référence non reconnue">● </span>':(hors?'<span style="color:#b45309" title="Hors catalogue">● </span>':'')}${esc(l.des)||'<i>(sans nom)</i>'}</div><div class="ref">${grp?'<span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Peut contenir 2 produits">⚠ 2 produits ?</span> ':''}${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
         <input type="number" min="1" value="${l.qte}" data-q="${i}" title="Quantité">
         ${P?`<input type="number" min="0" step="0.01" value="${Math.round((+l.pu||0)*100)/100}" data-p="${i}" title="Prix unitaire">
         <div class="ld tright" data-mt="${i}" style="font-weight:700">${fmt(l.qte*l.pu)}</div>`:''}
@@ -2264,6 +2264,7 @@ function openLineEditor(i){
   document.getElementById('lm-des').value=l.des||'';
   document.getElementById('lm-qte').value=l.qte||1;
   document.getElementById('lm-pu').value=Math.round((+l.pu||0)*100)/100;
+  document.getElementById('lm-title').textContent='Modifier la ligne';
   document.getElementById('line-modal').classList.add('show');
 }
 document.getElementById('lm-close').onclick=()=>document.getElementById('line-modal').classList.remove('show');
@@ -2289,9 +2290,12 @@ document.getElementById('lm-add').onclick=()=>{
   if(lineEditIdx==null) return;
   const l=lmApply();                                      // garde d'abord les modifs en cours
   const nl={ref:'',cmd:l.cmd,des:'',qte:1,pu:0,ville:l.ville||'',dest:l.dest||'',track:l.track||''};
-  current.lignes.splice(lineEditIdx+1,0,nl);              // nouvelle ligne juste après, même N°
+  const newIdx=lineEditIdx+1;
+  current.lignes.splice(newIdx,0,nl);                     // nouvelle ligne juste après, même N°
   renderFormLines(); renderDoc();
-  openLineEditor(lineEditIdx+1);                          // on l'ouvre pour saisir réf / nom / qté
+  openLineEditor(newIdx);                                 // on bascule direct sur la nouvelle ligne
+  document.getElementById('lm-title').textContent='➕ Nouveau produit — N° '+(l.cmd||'');
+  const refInp=document.getElementById('lm-ref'); refInp.focus(); refInp.select();
   toast('Nouveau produit — même N° '+(l.cmd||'')+' · saisis-le');
 };
 
