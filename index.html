@@ -250,6 +250,7 @@
     <button class="tab" data-view="parametres">Paramètres</button>
   </div>
   <button id="test-enter" style="margin-left:auto;margin-right:12px;background:#f59e0b;color:#16233b;border:none;border-radius:6px;padding:5px 11px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap">🧪 Mode essai</button>
+  <button id="app-refresh" title="Rafraîchir — recharger les données" style="margin-right:12px;background:rgba(255,255,255,.14);color:#fff;border:none;border-radius:6px;padding:5px 11px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap">🔄 Rafraîchir</button>
   <span id="cloud-status" style="font-size:12px;color:#fff;opacity:.9;white-space:nowrap" title="Statut de la synchronisation">⏳ Connexion…</span>
 </div>
 <div id="test-banner" style="display:none;background:#b45309;color:#fff;padding:10px 16px;text-align:center;font-weight:700;font-size:14px;position:sticky;top:0;z-index:60">
@@ -900,6 +901,7 @@ function exitTestMode(){
   try{ location.reload(); }catch(e){ document.getElementById('test-banner').style.display='none'; document.getElementById('test-enter').style.display=''; }
 }
 try{ document.getElementById('test-enter').addEventListener('click',enterTestMode); document.getElementById('test-exit').addEventListener('click',exitTestMode); }catch(e){}
+try{ document.getElementById('app-refresh').addEventListener('click',()=>{ try{toast('Rafraîchissement…');}catch(e){} location.reload(); }); }catch(e){}
 function setCloudStatus(ok){
   cloudOK=ok;
   const el=document.getElementById('cloud-status');
@@ -1051,8 +1053,7 @@ function renderFormLines(){
   if(nbUnk) banner+=`<div style="background:#fee2e2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin:2px 0 10px;font-size:12px;font-weight:600">⚠ ${nbUnk} ligne(s) non reconnue(s) — sans référence ou absente du stock. Corrige-les avec ✎ (point rouge).</div>`;
   const sortCtl=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px;font-size:12px;color:var(--muted)">
       <span style="font-weight:600">Tri auto : croissant ↑</span>
-      <button class="btn btn-ghost btn-sm" id="sort-desc">Inverser ↓</button>
-      <button class="btn btn-ghost btn-sm" id="form-refresh" title="Re-trier et regrouper les lignes par N°">🔄 Rafraîchir</button></div>`;
+      <button class="btn btn-ghost btn-sm" id="sort-desc">Inverser ↓</button></div>`;
   const head=`<div class="line-row" style="grid-template-columns:${grid};border-bottom:1px solid var(--line);color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.4px;font-weight:700">
       <div>Produit</div><div class="tcenter">Qté</div>${P?'<div class="tcenter">P.U.</div><div class="tright">Montant</div>':''}<div></div></div>`;
   box.innerHTML=banner+sortCtl+head+current.lignes.map((l,i)=>{
@@ -1073,7 +1074,6 @@ function renderFormLines(){
         </div>
       </div>`;}).join('');
   box.querySelector('#sort-desc').onclick=()=>doSort(false);
-  box.querySelector('#form-refresh').onclick=()=>{ autoSort(); renderFormLines(); renderDoc(); toast('Liste rafraîchie — triée par N° ✓'); };
   box.querySelectorAll('[data-q]').forEach(inp=>inp.addEventListener('input',e=>{
     current.lignes[e.target.dataset.q].qte=parseInt(e.target.value)||1; refreshRowTotal(e.target.dataset.q); updateTotals(); renderDoc(); }));
   box.querySelectorAll('[data-p]').forEach(inp=>inp.addEventListener('input',e=>{
