@@ -1511,11 +1511,11 @@ function renderHistorique(){
               ? `<button class="btn btn-ghost btn-sm" data-restore="1" data-bid="${b.id}" data-lid="${l.lid}">Rétablir</button>`
               : `<button class="btn btn-ghost btn-sm" data-cancel="1" data-bid="${b.id}" data-lid="${l.lid}">Annuler</button>`)
           : '';
-        const grouped   = !cancelled && !!l.ref && !!splitCombined(l.des);
         const unknownRef= !cancelled && (!l.ref || !String(l.ref).trim());
-        const lineWarn  = grouped
-          ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309">⚠ groupée</span>'
-          : (unknownRef ? ' <span class="cmd-badge" style="background:#fef2f2;color:#b42318">⚠ réf ?</span>' : '');
+        const grouped   = !cancelled && !unknownRef && !!splitLoose(l.des);
+        const lineWarn  = unknownRef
+          ? ' <span class="cmd-badge" style="background:#fef2f2;color:#b42318">⚠ réf ?</span>'
+          : (grouped ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309">⚠ groupée</span>' : '');
         const splitAct = grouped ? ` <button class="btn btn-ghost btn-sm" data-split="1" data-bid="${b.id}" data-lid="${l.lid}" style="color:#b45309;border-color:#f59e0b">Séparer</button>` : '';
         const act = annAct + splitAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
         const statut = cancelled
@@ -1737,7 +1737,7 @@ function bonIssues(b){
   (b.lignes||[]).forEach(l=>{
     if(l.annule) return;
     if(!l.ref || !String(l.ref).trim()) unknown.push(l.lid);
-    else if(splitCombined(l.des)) grouped.push(l.lid);
+    else if(splitLoose(l.des)) grouped.push(l.lid);   // marqueur « et / + » = commande groupée
   });
   return {grouped,unknown};
 }
@@ -1746,7 +1746,7 @@ function bonCheck(id){
   const b=bons.find(z=>z.id===id); if(!b) return;
   const is=bonIssues(b);
   let msg='Bon N°'+(b.num||'?')+' — à vérifier :\n';
-  if(is.grouped.length) msg+='\n• '+is.grouped.length+' commande(s) groupée(s) : plusieurs produits sur une même ligne. Ouvre le détail puis clique « Séparer » pour en faire 2 lignes (même N°).';
+  if(is.grouped.length) msg+='\n• '+is.grouped.length+' commande(s) groupée(s) : plusieurs produits sur une même ligne (« … et … »). Ouvre le détail puis clique « Séparer » pour en faire des lignes distinctes (même N°). Si un 2e code manque, la ligne créée sera à compléter.';
   if(is.unknown.length) msg+='\n• '+is.unknown.length+' référence(s) non reconnue(s) : aucun code produit détecté. Ouvre le détail puis « Modifier » le bon pour saisir / relier la réf.';
   msg+='\n\nOuvrir le détail maintenant ?';
   if(confirm(msg)){ histExpanded.add(id); renderHistorique(); }
@@ -1756,9 +1756,10 @@ function bonLineSplit(bonId, lid){
   const b=bons.find(z=>z.id===bonId); if(!b) return;
   const idx=(b.lignes||[]).findIndex(x=>x.lid===lid); if(idx<0) return;
   const l=b.lignes[idx];
-  const parts=splitCombined(l.des);
+  const parts=splitCombined(l.des)||splitLoose(l.des);
   if(!parts){ toast('Rien à séparer sur cette ligne',true); return; }
-  if(!confirm('Séparer « '+(l.des||'')+' » en '+parts.length+' commandes distinctes ?\nMême N° '+(l.cmd||'')+', chacune sa référence — le stock sera décompté correctement.')) return;
+  const miss=parts.filter(p=>!p.ref).length;
+  if(!confirm('Séparer « '+(l.des||'')+' » en '+parts.length+' commandes distinctes ?\nMême N° '+(l.cmd||'')+(miss?'\n\n⚠ '+miss+' ligne(s) sans code — à compléter ensuite avec « Modifier ».':' — chacune sa référence, le stock sera décompté correctement.'))) return;
   const newLines=parts.map((p,i)=>({...l, lid:uid(), ref:p.ref, des:p.des, qte:l.qte, pu:(i===0?l.pu:0)}));
   b.lignes.splice(idx,1,...newLines);
   syncBonStock(b);
@@ -2055,18 +2056,21 @@ function itemsToLines(items){
 /* enlève l'arabe/présentation pour récupérer les valeurs latines */
 function stripAr(s){ return (s||'').replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF\u200E\u200F✔]/g,'').replace(/\s+/g,' ').trim(); }
 
-/* découpe un libellé Speedaf en articles distincts (séparés par +) avec leur quantité */
+/* découpe un libellé en articles distincts (séparés par « + » ou « et ») avec leur quantité */
 function splitArticles(raw){
-  return raw.split('+').map(part=>{
+  const out=[];
+  raw.split('+').forEach(part=>{
     let p=part.trim().replace(/\s+/g,' ');
-    if(!p) return null;
+    if(!p) return;
     let qte=1;
     const qm=p.match(/x\s*(\d+)\s*$/i);                 // multiplicateur "xN" en fin
     if(qm){ qte=parseInt(qm[1])||1; p=p.slice(0,qm.index).trim(); }
-    if(!p) return null;
-    const ref=extractRef(p);
-    return {ref,des:p,qte};
-  }).filter(Boolean);
+    if(!p) return;
+    const combo=splitCombined(p);                       // « A et B » avec 2 vraies réfs → 2 articles
+    if(combo){ combo.forEach(c=>out.push({ref:c.ref,des:c.des,qte})); return; }
+    out.push({ref:extractRef(p),des:p,qte});
+  });
+  return out;
 }
 
 /* Aiguillage multi-transporteurs : détecte le format puis appelle le bon lecteur */
@@ -2202,6 +2206,14 @@ function splitCombined(des){
   const out=parts.map(p=>({ref:extractRef(p),des:p}));
   // n'éclate que si chaque morceau porte une vraie réf alphanumérique (avec chiffres)
   return out.every(o=>o.ref && /\d/.test(o.ref)) ? out : null;
+}
+/* détection « souple » d'une commande groupée : on coupe sur « et / & / + » dès qu'AU MOINS
+   un morceau porte une vraie réf (gère les libellés tronqués où le 2e code a été perdu). */
+function splitLoose(des){
+  const parts=String(des||'').split(/\s+(?:et|ET)\s+|\s*&\s*|\s*\+\s*/).map(s=>s.trim()).filter(Boolean);
+  if(parts.length<2) return null;
+  const out=parts.map(p=>({ref:extractRef(p),des:p}));
+  return out.some(o=>o.ref && /\d/.test(o.ref)) ? out : null;
 }
 /* recherche un produit du catalogue par référence (robuste), sinon par code dans la désignation */
 function findCatalog(ref,des){
