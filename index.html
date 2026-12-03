@@ -819,7 +819,6 @@
         <div class="field" style="max-width:150px"><label>Référence *</label><input id="pn-ref" type="text" placeholder="CHE-128"></div>
         <div class="field"><label>Désignation *</label><input id="pn-des" type="text" placeholder="Chauffage Électrique CHE-128"></div>
       </div>
-      <div class="field" style="max-width:180px"><label>Quantité déjà en stock</label><input id="pn-qte" type="number" min="0" value="0"></div>
       <div id="pn-hint" style="font-size:11px;margin-top:6px;min-height:14px;color:var(--muted)">La réf et le nom sont ajoutés à ton stock : le produit devient reconnu partout (listes, garantie…).</div>
     </div>
     <div class="modal-f">
@@ -1040,7 +1039,6 @@ document.getElementById('l-prod').addEventListener('change',e=>{
 function openNewProd(prefillRef){
   document.getElementById('pn-ref').value=prefillRef||'';
   document.getElementById('pn-des').value='';
-  document.getElementById('pn-qte').value=0;
   document.getElementById('prodnew-modal').classList.add('show');
   setTimeout(()=>{ const f=document.getElementById(prefillRef?'pn-des':'pn-ref'); if(f) f.focus(); },30);
 }
@@ -1059,16 +1057,15 @@ document.getElementById('pn-cancel').onclick=()=>document.getElementById('prodne
 document.getElementById('pn-save').onclick=()=>{
   const ref=document.getElementById('pn-ref').value.trim();
   const des=document.getElementById('pn-des').value.trim();
-  const qty=parseInt(document.getElementById('pn-qte').value)||0;
   if(!ref){ toast('Indique la référence',true); return; }
   if(!des){ toast('Indique la désignation',true); return; }
-  const p=createProduct(ref,des,qty);
+  const p=createProduct(ref,des,0);
   if(!p){ toast('Référence invalide',true); return; }
   // pré-remplit la ligne en cours avec le produit créé
   document.getElementById('l-ref').value=p.ref;
   document.getElementById('l-des').value=p.des;
   document.getElementById('prodnew-modal').classList.remove('show');
-  toast('Produit « '+p.ref+' » créé ✓'+(qty>0?(' · stock '+qty):''));
+  toast('Produit « '+p.ref+' » créé ✓');
 };
 
 /* ---- Ajouter une ligne ---- */
