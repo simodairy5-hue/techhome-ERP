@@ -317,7 +317,6 @@
               <div class="field"><label>Quantité</label><input id="l-qte" type="number" min="1" value="1"></div>
               <div class="field price-ui"><label>Prix unitaire (DH)</label><input id="l-pu" type="number" min="0" step="0.01" placeholder="500"></div>
             </div>
-            <label class="chk" style="margin-bottom:10px"><input type="checkbox" id="l-save-prod"> Ajouter ce produit au catalogue</label>
             <button class="btn btn-dark btn-block" id="l-add">+ Ajouter la ligne</button>
 
             <div class="lines" id="form-lines"></div>
@@ -812,6 +811,27 @@
   </div>
 </div>
 
+<div class="modal-bg" id="prodnew-modal">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-h"><span>➕ Nouveau produit</span><button class="line-x" id="pn-close">×</button></div>
+    <div class="modal-b" style="padding:16px 20px">
+      <div class="row">
+        <div class="field" style="max-width:150px"><label>Référence *</label><input id="pn-ref" type="text" placeholder="CHE-128"></div>
+        <div class="field"><label>Désignation *</label><input id="pn-des" type="text" placeholder="Chauffage Électrique CHE-128"></div>
+      </div>
+      <div class="field" style="max-width:180px"><label>Quantité déjà en stock</label><input id="pn-qte" type="number" min="0" value="0"></div>
+      <div id="pn-hint" style="font-size:11px;margin-top:6px;min-height:14px;color:var(--muted)">La réf et le nom sont ajoutés à ton stock : le produit devient reconnu partout (listes, garantie…).</div>
+    </div>
+    <div class="modal-f">
+      <span></span>
+      <div style="display:flex;gap:9px">
+        <button class="btn btn-ghost" id="pn-cancel">Annuler</button>
+        <button class="btn btn-primary" id="pn-save">Créer le produit</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Zone d'impression dédiée -->
 <div id="printArea"><div class="doc" id="docPrint"></div></div>
 <div id="toast"></div>
@@ -999,20 +1019,57 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
    CREER : remplissage des selects
 ============================================================ */
 function refreshProdSelect(){
-  const sel=document.getElementById('l-prod');
-  sel.innerHTML='<option value="">— Saisie manuelle —</option>'+
-    products.map((p,i)=>`<option value="${i}">${esc(p.ref)} — ${esc(p.des)}${HIDE_PRICES?'':' ('+fmt(p.pu)+')'}</option>`).join('');
+  const sel=document.getElementById('l-prod'); if(!sel) return;
+  const prods=bcProducts();                               // synchronisé avec le stock réel
+  sel.innerHTML='<option value="">— Saisie manuelle —</option>'
+    +'<option value="__new__">➕ Créer un nouveau produit…</option>'
+    +(prods.length?('<optgroup label="Produits en stock">'+prods.map(p=>`<option value="${esc(p.ref)}">${esc(p.ref)} — ${esc(p.des||'')}</option>`).join('')+'</optgroup>'):'');
 }
 function refreshClientSelect(){ /* le sélecteur client n'est plus sur la page principale */ }
 
 document.getElementById('l-prod').addEventListener('change',e=>{
-  const i=e.target.value; if(i==='') return;
-  const p=products[i];
+  const v=e.target.value;
+  if(v==='__new__'){ openNewProd(document.getElementById('l-ref').value.trim()); e.target.value=''; return; }
+  if(v==='') return;
+  const p=bcProducts().find(x=>x.ref===v); if(!p) return;
+  document.getElementById('l-ref').value=p.ref;
+  document.getElementById('l-des').value=p.des||'';
+});
+
+/* ---- Création d'un nouveau produit (vendu avant d'être en stock) ---- */
+function openNewProd(prefillRef){
+  document.getElementById('pn-ref').value=prefillRef||'';
+  document.getElementById('pn-des').value='';
+  document.getElementById('pn-qte').value=0;
+  document.getElementById('prodnew-modal').classList.add('show');
+  setTimeout(()=>{ const f=document.getElementById(prefillRef?'pn-des':'pn-ref'); if(f) f.focus(); },30);
+}
+function createProduct(ref,des,qty){
+  const k=stockKey(ref); if(!k) return null;
+  const s=ensureProduct(k,des);                           // ajoute {ref,des} au stock si absent
+  qty=parseInt(qty)||0;
+  if(qty>0) mouvements.unshift({id:uid(),date:todayISO(),ref:k,des:(s&&s.des)||k,type:'entree',qte:qty,note:'Stock initial (nouveau produit)',createdAt:Date.now()});
+  save(KEY.stock,stock); if(qty>0) save(KEY.mouv,mouvements);
+  try{ logAudit('creation','Nouveau produit : '+k+((s&&s.des)?' — '+s.des:'')+(qty>0?(' · stock initial '+qty):'')); }catch(e){}
+  try{renderStock();}catch(e){} refreshProdSelect(); try{renderBcProdList();}catch(e){}
+  return {ref:k,des:(s&&s.des)||''};
+}
+document.getElementById('pn-close').onclick=()=>document.getElementById('prodnew-modal').classList.remove('show');
+document.getElementById('pn-cancel').onclick=()=>document.getElementById('prodnew-modal').classList.remove('show');
+document.getElementById('pn-save').onclick=()=>{
+  const ref=document.getElementById('pn-ref').value.trim();
+  const des=document.getElementById('pn-des').value.trim();
+  const qty=parseInt(document.getElementById('pn-qte').value)||0;
+  if(!ref){ toast('Indique la référence',true); return; }
+  if(!des){ toast('Indique la désignation',true); return; }
+  const p=createProduct(ref,des,qty);
+  if(!p){ toast('Référence invalide',true); return; }
+  // pré-remplit la ligne en cours avec le produit créé
   document.getElementById('l-ref').value=p.ref;
   document.getElementById('l-des').value=p.des;
-  document.getElementById('l-pu').value=p.pu;
-  document.getElementById('l-save-prod').checked=false;
-});
+  document.getElementById('prodnew-modal').classList.remove('show');
+  toast('Produit « '+p.ref+' » créé ✓'+(qty>0?(' · stock '+qty):''));
+};
 
 /* ---- Ajouter une ligne ---- */
 document.getElementById('l-add').addEventListener('click',()=>{
@@ -1023,9 +1080,6 @@ document.getElementById('l-add').addEventListener('click',()=>{
   const pu=parseFloat(document.getElementById('l-pu').value)||0;
   if(!des){ toast('Indique au moins la désignation',true); return; }
   current.lignes.push({ref,cmd,des,qte,pu});
-  if(document.getElementById('l-save-prod').checked && ref){
-    if(!products.some(p=>p.ref===ref)){ products.push({ref,des,pu}); save(KEY.prod,products); refreshProdSelect(); renderCatalogue(); }
-  }
   // reset mini-form
   document.getElementById('l-prod').value='';
   document.getElementById('l-ref').value='';
@@ -1033,7 +1087,6 @@ document.getElementById('l-add').addEventListener('click',()=>{
   document.getElementById('l-des').value='';
   document.getElementById('l-qte').value=1;
   document.getElementById('l-pu').value='';
-  document.getElementById('l-save-prod').checked=false;
   autoSort();
   renderFormLines(); renderDoc();
 });
