@@ -3642,7 +3642,7 @@ function renderConfirm(){
     const src={shopify:'🛒 Shopify',whatsapp:'💬 WhatsApp',manuel:'✍ Manuel'}[c.source]||esc(c.source||'');
     return `<tr data-cfrow="${c.id}" style="cursor:pointer">
       <td style="white-space:nowrap;font-size:12px">${src}</td>
-      <td style="font-weight:600">${esc(c.extNum||'—')}</td>
+      <td style="font-weight:600">${esc(c.extNum||'—')}${c.ozNum?'<div style="font-size:11px;color:#0b7a70">'+esc(c.ozNum)+'</div>':''}</td>
       <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
       <td>${esc(c.client.ville||'—')}</td>
       <td style="font-size:12px">${esc(prod)||'—'}</td>
@@ -3660,6 +3660,8 @@ function cfGrab(c){
   if(!c||cfCurrent!==c.id) return;
   const g=id=>{ const e=document.getElementById(id); return e?e.value.trim():undefined; };
   const nom=g('cr-nom'); if(nom!==undefined){ c.client.nom=nom; c.client.tel=g('cr-tel')||''; c.client.ville=g('cr-ville')||''; c.client.adresse=g('cr-adr')||''; c.client.note=g('cr-note')||''; }
+  const on=g('cr-oznum'); if(on!==undefined) c.ozNum=on;
+  const pr=g('cr-prix'); if(pr!==undefined) c.prix=(pr===''?'':(parseFloat(pr)||0));
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>{ const i=+inp.dataset.i,f=inp.dataset.cl; if(!c.lignes[i])return; if(f==='qte')c.lignes[i].qte=parseInt(inp.value)||1; else c.lignes[i][f]=inp.value.trim(); });
   cfSave();
 }
@@ -3676,14 +3678,18 @@ function renderCfReview(){
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cldel="${i}">✕</button></td></tr>`).join('');
   document.getElementById('cf-rev-body').innerHTML=`
     <div class="row">
-      <div class="field"><label>Nom du client</label><input id="cr-nom" value="${esc(c.client.nom||'')}"></div>
+      <div class="field" style="max-width:210px"><label>N° commande (Code suivi Ozone)</label><input id="cr-oznum" value="${esc(c.ozNum||settings.ozNext||'')}" placeholder="26n221"></div>
+      <div class="field" style="max-width:170px"><label>Prix à encaisser (DH)</label><input id="cr-prix" type="number" min="0" value="${c.prix!=null&&c.prix!==''?c.prix:''}" placeholder="0"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Nom du client (Destinataire)</label><input id="cr-nom" value="${esc(c.client.nom||'')}"></div>
       <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"></div>
     </div>
     <div class="row">
       <div class="field" style="max-width:180px"><label>Ville</label><input id="cr-ville" value="${esc(c.client.ville||'')}"></div>
       <div class="field"><label>Adresse</label><input id="cr-adr" value="${esc(c.client.adresse||'')}"></div>
     </div>
-    <div class="field"><label>Note</label><input id="cr-note" value="${esc(c.client.note||'')}"></div>
+    <div class="field"><label>Commentaire (note livreur)</label><input id="cr-note" value="${esc(c.client.note||'')}"></div>
     <div style="margin:12px 0 6px;font-weight:700;color:#334155">Produits</div>
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
@@ -3695,7 +3701,7 @@ function renderCfReview(){
     </div>
     ${c.bonId?'<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Bon de livraison généré (stock décompté).</div>':''}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
-  ['nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
+  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
@@ -3705,15 +3711,20 @@ function renderCfReview(){
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
 function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Marquée à rappeler'); renderConfirm(); }
+/* incrémente un code type « 26n221 » → « 26n222 » (dernier groupe de chiffres) */
+function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!m) return code; return m[1]+String(parseInt(m[2],10)+1).padStart(m[2].length,'0')+m[3]; }
 function cfConfirm(id){
   const c=cfFind(id); if(!c)return; cfGrab(c);
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
   if(c.bonId && bons.some(b=>b.id===c.bonId)){ if(!confirm('Un bon existe déjà pour cette commande. En créer un nouveau ?')) return; }
+  // N° commande Ozone (Code suivi) : on prend ce qui est saisi, sinon le prochain du compteur ; puis on avance le compteur
+  const ozNum=(c.ozNum||settings.ozNext||'').trim(); c.ozNum=ozNum;
+  if(ozNum){ settings.ozNext=ozIncr(ozNum); try{save(KEY.set,settings);}catch(e){} }
   const canal=c.canal||'ozone', date=todayISO();
   const bon={ id:uid(), createdAt:Date.now(), num:nextBonNum(canal,date), canal, date, rep:settings.rep||'',
     client:{nom:c.client.nom||'',prenom:'',tel:c.client.tel||'',ville:c.client.ville||'',note:[c.client.adresse,c.client.note].filter(Boolean).join(' · '),code:''},
-    lignes:valid.map(l=>({ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:c.extNum||''})), total:0 };
+    lignes:valid.map(l=>({ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:ozNum||c.extNum||''})), total:(+c.prix||0) };
   bons.unshift(bon);
   bumpBonSeq(bon.canal,bon.num,bon.date);
   bon.stockDone=true; bon.stockMotif=(CANAUX[canal]&&CANAUX[canal].motif)||'vente'; bon.stockDecDate=date;
@@ -3798,6 +3809,7 @@ async function cfSyncShopify(silent){
       if(ext && confirms.some(c=>c.source==='shopify'&&c.extNum===ext)) return;   // déjà présente
       confirms.unshift({id:uid(),source:'shopify',extNum:ext,date:o.date||todayISO(),
         client:o.client||{nom:'',tel:'',ville:'',adresse:'',note:''},lignes:o.lignes||[],
+        prix:(o.total!=null&&o.total!=='')?o.total:'', ozNum:'',
         statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
       added++;
     });
