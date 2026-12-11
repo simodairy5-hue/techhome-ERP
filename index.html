@@ -499,6 +499,7 @@
           <div class="field" style="max-width:170px"><label>Date</label><input id="bc-date" type="date"></div>
         </div>
         <datalist id="bc-prod-dl"></datalist>
+        <datalist id="oz-cities-dl"></datalist>
         <div style="overflow-x:auto">
           <table class="data" id="bc-lines">
             <thead><tr><th style="width:240px">Produit</th><th>Désignation</th><th class="tcenter" style="width:100px">Quantité</th><th class="tright" style="width:44px"></th></tr></thead>
@@ -1088,7 +1089,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
   if(t.dataset.view==='parametres' && typeof renderGdRefSelect==='function') renderGdRefSelect();
   if(t.dataset.view==='garantie' && typeof garProdSelect==='function'){ garProdSelect(); try{renderGarDoc();}catch(e){} }
   if(t.dataset.view==='stock' && typeof renderStock==='function') renderStock();
-  if(t.dataset.view==='confirmation' && typeof renderConfirm==='function'){ renderConfirm(); try{cfSyncShopify(true);}catch(e){} }
+  if(t.dataset.view==='confirmation' && typeof renderConfirm==='function'){ renderConfirm(); try{cfSyncShopify(true);}catch(e){} try{loadOzCities();}catch(e){} }
   if(t.dataset.view==='historique' && typeof renderHistorique==='function') renderHistorique();
 }));
 
@@ -3625,6 +3626,49 @@ document.getElementById('mv-print').addEventListener('click',()=>{
 const CF_STATUTS={attente:{label:'En attente',color:'#b45309',bg:'#fffbeb'},confirme:{label:'Confirmée',color:'#0b7a70',bg:'#ecfdf5'},rappel:{label:'À rappeler',color:'#1d4ed8',bg:'#eff6ff'},annule:{label:'Annulée',color:'#b91c1c',bg:'#fef2f2'}};
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
 let cfFilter='attente', cfCurrent=null;
+/* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
+let ozCities=[];
+function ozNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
+function ozCityMatch(v){ // null=vide, 'unknown'=liste pas chargée, string=nom Ozone exact, false=introuvable
+  const want=ozNorm(v); if(!want) return null;
+  if(!ozCities.length) return 'unknown';
+  let hit=ozCities.find(c=>ozNorm(c.name)===want);
+  if(!hit) hit=ozCities.find(c=>ozNorm(c.name).startsWith(want)||want.startsWith(ozNorm(c.name)));
+  if(!hit) hit=ozCities.find(c=>ozNorm(c.name).includes(want)||want.includes(ozNorm(c.name)));
+  return hit?hit.name:false;
+}
+function fillOzCitiesDL(){ const dl=document.getElementById('oz-cities-dl'); if(!dl) return; dl.innerHTML=ozCities.map(c=>'<option value="'+esc(c.name)+'"></option>').join(''); }
+async function loadOzCities(force){
+  try{ const raw=localStorage.getItem('oz_cities'), at=+localStorage.getItem('oz_cities_at')||0;
+    if(!force && raw && (Date.now()-at)<24*3600*1000){ ozCities=JSON.parse(raw)||[]; fillOzCitiesDL(); return; } }catch(e){}
+  if(!supa) return;
+  try{
+    const {data,error}=await supa.functions.invoke('ozone-push',{body:{action:'cities'}});
+    let payload=data; if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
+    if(payload&&payload.ok&&Array.isArray(payload.cities)){
+      ozCities=payload.cities.map(c=>({id:String(c.id||''),name:String(c.name||'')})).filter(c=>c.name);
+      try{ localStorage.setItem('oz_cities',JSON.stringify(ozCities)); localStorage.setItem('oz_cities_at',String(Date.now())); }catch(e){}
+      fillOzCitiesDL(); if(cfCurrent&&typeof cfVilleSync==='function') cfVilleSync();
+    }
+  }catch(e){}
+}
+function cfVilleSync(){
+  const el=document.getElementById('cr-ville'), hint=document.getElementById('cr-ville-hint'); if(!el) return;
+  const v=el.value.trim(); const m=ozCityMatch(v);
+  if(!v){ if(hint) hint.innerHTML=''; el.style.borderColor=''; return; }
+  if(m==='unknown'){ if(hint) hint.innerHTML='<span style="color:#64748b">liste Ozone non chargée</span>'; el.style.borderColor=''; }
+  else if(m){ if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ '+esc(m)+'</span>'; el.style.borderColor='#0b7a70'; }
+  else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
+}
+function cfLineRefSync(i,fill){
+  const refEl=document.querySelector('#cr-lines [data-cl="ref"][data-i="'+i+'"]');
+  const desEl=document.querySelector('#cr-lines [data-cl="des"][data-i="'+i+'"]');
+  const hint=document.querySelector('#cr-lines [data-hint="'+i+'"]');
+  if(!refEl) return; const ref=refEl.value.trim();
+  if(ref && bcIsKnown(ref)){ if(fill&&desEl){ const d=bcProdDes(ref); if(d) desEl.value=d; } if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ du stock</span>'; }
+  else if(ref){ if(hint) hint.innerHTML='<span style="color:#b45309">⚠ nouveau produit</span>'; }
+  else { if(hint) hint.innerHTML=''; }
+}
 function cfSave(){ save(KEY.conf,confirms); }
 function cfList(st){ return confirms.filter(c=>!st||c.statut===st); }
 function cfFind(id){ return confirms.find(c=>c.id===id); }
@@ -3678,7 +3722,7 @@ function renderCfReview(){
   const queue=cfList(cfFilter); const pos=queue.findIndex(x=>x.id===c.id);
   document.getElementById('cf-pos').textContent=(pos>=0?(pos+1):'–')+' / '+queue.length;
   const lignes=(c.lignes||[]).map((l,i)=>`<tr>
-      <td><input data-cl="ref" data-i="${i}" value="${esc(l.ref||'')}" list="bc-prod-dl" style="width:100%;${CFINP}"></td>
+      <td><input data-cl="ref" data-i="${i}" value="${esc(l.ref||'')}" list="bc-prod-dl" style="width:100%;${CFINP}"><div class="cl-hint" data-hint="${i}" style="font-size:10px;margin-top:2px"></div></td>
       <td><input data-cl="des" data-i="${i}" value="${esc(l.des||'')}" style="width:100%;${CFINP}"></td>
       <td><input data-cl="qte" data-i="${i}" type="number" min="1" value="${l.qte||1}" style="width:60px;${CFINP}"></td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cldel="${i}">✕</button></td></tr>`).join('');
@@ -3696,7 +3740,7 @@ function renderCfReview(){
       <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"></div>
     </div>
     <div class="row">
-      <div class="field" style="max-width:180px"><label>Ville</label><input id="cr-ville" value="${esc(c.client.ville||'')}"></div>
+      <div class="field" style="max-width:220px"><label>Ville</label><input id="cr-ville" list="oz-cities-dl" value="${esc(c.client.ville||'')}" placeholder="🔍 ville Ozone…"><div id="cr-ville-hint" style="font-size:10.5px;margin-top:2px"></div></div>
       <div class="field"><label>Adresse</label><input id="cr-adr" value="${esc(c.client.adresse||'')}"></div>
     </div>
     <div class="field"><label>Commentaire (note livreur)</label><input id="cr-note" value="${esc(c.client.note||'')}"></div>
@@ -3714,7 +3758,12 @@ function renderCfReview(){
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
+  { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
+  document.querySelectorAll('#cr-lines [data-cl="ref"]').forEach(inp=>{ const i=+inp.dataset.i;
+    inp.oninput=()=>cfLineRefSync(i,false);
+    inp.onchange=()=>{ cfLineRefSync(i,true); cfGrab(c); renderCfReview(); }; });
+  (c.lignes||[]).forEach((l,i)=>cfLineRefSync(i,false));
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
   document.getElementById('cr-confirm').onclick=()=>cfConfirm(c.id);
@@ -3732,6 +3781,9 @@ function cfConfirm(id){
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
   if(!(c.client.ville||'').trim()){ toast('Renseigne la ville avant de confirmer',true); return; }
+  const vmatch=ozCityMatch((c.client.ville||'').trim());
+  if(vmatch===false){ toast('Ville inconnue chez Ozone — corrige-la via la liste déroulante',true); return; }
+  if(typeof vmatch==='string') c.client.ville=vmatch; // aligne sur l'orthographe officielle Ozone
   // N° commande Ozone (Code suivi) : on prend ce qui est saisi, sinon le prochain du compteur ; puis on avance le compteur
   const ozNum=(c.ozNum||settings.ozNext||'').trim(); c.ozNum=ozNum;
   if(ozNum){ settings.ozNext=ozIncr(ozNum); try{save(KEY.set,settings);}catch(e){} }

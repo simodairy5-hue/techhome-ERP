@@ -57,10 +57,17 @@ async function cityId(v: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
-  if (!API_KEY) return json({ error: "cle_manquante", message: "Clé API Ozone manquante (secret OZONE_API_KEY)." }, 500);
 
   let o: any;
   try { o = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
+
+  // Liste des villes Ozone (pour la liste déroulante de l'ERP) — ne nécessite pas la clé API
+  if (o && o.action === "cities") {
+    try { return json({ ok: true, cities: await cities() }); }
+    catch (e) { return json({ error: "cities_fail", message: String(e) }, 502); }
+  }
+
+  if (!API_KEY) return json({ error: "cle_manquante", message: "Clé API Ozone manquante (secret OZONE_API_KEY)." }, 500);
 
   const cid = await cityId(o.ville);
   if (!cid) return json({ error: "ville_introuvable", ville: o.ville, message: "Ville introuvable chez Ozone — corrige la ville puis renvoie." }, 422);
