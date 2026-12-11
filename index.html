@@ -389,6 +389,10 @@
 
   <!-- =================== HISTORIQUE =================== -->
   <div class="view" id="view-historique">
+    <div class="panel" id="bdj-panel" style="display:none;border:1px solid #0b7a70">
+      <div class="panel-h" style="background:#e6f5f3;color:#0b5a53">📦 Bon du jour — à valider <span id="bdj-count" class="pill"></span></div>
+      <div class="panel-b"><div id="bdj-body"></div></div>
+    </div>
     <div class="panel">
       <div class="panel-h" style="flex-wrap:wrap;gap:8px">Bons <span id="hist-count" class="pill"></span><button class="btn btn-ghost btn-sm" id="hist-archold" style="margin-left:auto" title="Marquer tous les anciens bons (N° simple, non décomptés) comme déjà comptés">🔒 Verrouiller les anciens bons</button></div>
       <div class="panel-b" style="padding:0">
@@ -1085,6 +1089,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
   if(t.dataset.view==='garantie' && typeof garProdSelect==='function'){ garProdSelect(); try{renderGarDoc();}catch(e){} }
   if(t.dataset.view==='stock' && typeof renderStock==='function') renderStock();
   if(t.dataset.view==='confirmation' && typeof renderConfirm==='function'){ renderConfirm(); try{cfSyncShopify(true);}catch(e){} }
+  if(t.dataset.view==='historique' && typeof renderHistorique==='function') renderHistorique();
 }));
 
 /* ============================================================
@@ -1598,6 +1603,7 @@ document.getElementById('btn-pdf').addEventListener('click',()=>{
    HISTORIQUE
 ============================================================ */
 function renderHistorique(){
+  try{ renderBonDuJour(); }catch(e){}
   const tb=document.querySelector('#hist-table tbody');
   document.getElementById('hist-count').textContent=bons.length;
   document.getElementById('hist-empty').style.display=bons.length?'none':'block';
@@ -3698,13 +3704,13 @@ function renderCfReview(){
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
-      <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé → créer le bon</button>
+      <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé → envoyer à Ozone</button>
       <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#1d4ed8;border-color:#1d4ed8">⏳ Pas de réponse / à rappeler</button>
       <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
       <button class="btn btn-ghost btn-sm" id="cr-ozone" style="color:#0b7a70;border-color:#0b7a70">📦 Envoyer à Ozone</button>
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
-    ${c.bonId?'<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Bon de livraison généré (stock décompté).</div>':''}
+    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
@@ -3725,24 +3731,70 @@ function cfConfirm(id){
   const c=cfFind(id); if(!c)return; cfGrab(c);
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
-  if(c.bonId && bons.some(b=>b.id===c.bonId)){ if(!confirm('Un bon existe déjà pour cette commande. En créer un nouveau ?')) return; }
+  if(!(c.client.ville||'').trim()){ toast('Renseigne la ville avant de confirmer',true); return; }
   // N° commande Ozone (Code suivi) : on prend ce qui est saisi, sinon le prochain du compteur ; puis on avance le compteur
   const ozNum=(c.ozNum||settings.ozNext||'').trim(); c.ozNum=ozNum;
   if(ozNum){ settings.ozNext=ozIncr(ozNum); try{save(KEY.set,settings);}catch(e){} }
-  const canal=c.canal||'ozone', date=todayISO();
-  const bon={ id:uid(), createdAt:Date.now(), num:nextBonNum(canal,date), canal, date, rep:settings.rep||'',
-    client:{nom:c.client.nom||'',prenom:'',tel:c.client.tel||'',ville:c.client.ville||'',note:[c.client.adresse,c.client.note].filter(Boolean).join(' · '),code:''},
-    lignes:valid.map(l=>({ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:ozNum||c.extNum||''})), total:(+c.prix||0) };
-  bons.unshift(bon);
-  bumpBonSeq(bon.canal,bon.num,bon.date);
-  bon.stockDone=true; bon.stockMotif=(CANAUX[canal]&&CANAUX[canal].motif)||'vente'; bon.stockDecDate=date;
-  syncBonStock(bon);
-  save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
-  c.statut='confirme'; c.statutMotif=''; c.bonId=bon.id; cfSave();
-  try{renderHistorique();}catch(e){} try{renderStock();}catch(e){}
-  try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||'')+' → Bon '+bon.num+' (stock décompté)');}catch(e){}
-  toast('Confirmée ✓ Bon '+bon.num+' · stock décompté · envoi à Ozone…'); renderConfirm();
+  // Confirmer = statut confirmé + envoi du colis à Ozone. PAS de bon ni de décompte ici :
+  // le bon groupé + le décompte du stock se font d'un coup à la validation du « Bon du jour » (onglet Bons).
+  c.statut='confirme'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
+  try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||'')+' (colis → Ozone)');}catch(e){}
+  toast('Confirmée ✓ · envoi du colis à Ozone…'); renderConfirm(); try{renderHistorique();}catch(e){}
   cfSendOzone(c.id,{fromConfirm:true});
+}
+/* ---- Bon du jour : regroupe les commandes confirmées pas encore mises dans un bon ---- */
+function cfPendingConfirmed(){ return confirms.filter(c=>c.statut==='confirme' && !c.bonId); }
+function renderBonDuJour(){
+  const panel=document.getElementById('bdj-panel'); if(!panel) return;
+  const list=cfPendingConfirmed();
+  if(!list.length){ panel.style.display='none'; return; }
+  panel.style.display='block';
+  document.getElementById('bdj-count').textContent=list.length+' commande(s)';
+  let totDH=0,nLines=0;
+  const rows=list.map(c=>{
+    totDH+=(+c.prix||0);
+    const prods=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0)); nLines+=prods.length;
+    const prodTxt=prods.map(l=>`${l.qte}× ${esc(l.des||l.ref||'?')}`).join(', ');
+    const oz=c.ozSent?'<span class="cmd-badge" style="background:#eef2ff;color:#0b7a70">📦 envoyé</span>':(c.ozError?'<span class="cmd-badge" style="background:#fef2f2;color:#b91c1c" title="'+esc(c.ozError)+'">⚠ non envoyé</span>':'<span class="cmd-badge" style="background:#f1f5f9;color:#64748b">—</span>');
+    return `<tr>
+      <td style="font-weight:600">${esc(c.ozNum||c.extNum||'—')}</td>
+      <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.ville||'')}</div></td>
+      <td style="font-size:12px">${prodTxt||'—'}</td>
+      <td class="tright price-ui">${fmt(+c.prix||0)}</td>
+      <td class="tcenter">${oz}</td></tr>`;
+  }).join('');
+  document.getElementById('bdj-body').innerHTML=`
+    <div style="font-size:12.5px;color:var(--muted);padding:2px 2px 10px">Commandes confirmées pas encore mises dans un bon. En validant, tu crées <b>un seul bon groupé</b> et tu <b>décomptes le stock</b> en une fois.</div>
+    <table class="data" style="width:100%">
+      <thead><tr><th>N° commande</th><th>Client</th><th>Produits</th><th class="tright price-ui">Prix</th><th class="tcenter">Ozone</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px">
+      <div style="font-weight:700">${list.length} commande(s) · ${nLines} ligne(s) · <span class="price-ui">${fmt(totDH)}</span></div>
+      <button class="btn btn-primary" id="bdj-valider" style="margin-left:auto">✓ Valider le bon du jour → décompter le stock</button>
+    </div>`;
+  document.getElementById('bdj-valider').onclick=validerBonDuJour;
+}
+function validerBonDuJour(){
+  const list=cfPendingConfirmed();
+  if(!list.length){ toast('Aucune commande confirmée à valider',true); return; }
+  const notSent=list.filter(c=>!c.ozSent);
+  let msg='Créer le bon du jour avec '+list.length+' commande(s) et décompter le stock ?';
+  if(notSent.length) msg='⚠ '+notSent.length+' commande(s) ne sont PAS encore parties chez Ozone.\n\n'+msg;
+  if(!confirm(msg)) return;
+  const canal='ozone', date=todayISO(); const lignes=[]; let total=0;
+  list.forEach(c=>{ total+=(+c.prix||0);
+    (c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0)).forEach(l=>{
+      lignes.push({lid:uid(),ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:c.ozNum||c.extNum||''}); }); });
+  if(!lignes.length){ toast('Aucun produit à décompter',true); return; }
+  const bon={ id:uid(), createdAt:Date.now(), num:nextBonNum(canal,date), canal, date, rep:settings.rep||'',
+    client:{nom:'Commandes du jour',prenom:'',tel:'',ville:'',note:frDate(date),code:''}, lignes, total };
+  bons.unshift(bon); bumpBonSeq(bon.canal,bon.num,bon.date);
+  list.forEach(c=>{ c.bonId=bon.id; });
+  save(KEY.bon,bons); cfSave();
+  try{logAudit('creation','Bon du jour N°'+bon.num+' créé ('+list.length+' commande(s))');}catch(e){}
+  renderConfirm(); renderHistorique();
+  toast('Bon du jour N°'+bon.num+' créé — valide le décompte du stock');
+  try{ stockDecompte(bon.id,'vente'); }catch(e){}
 }
 /* ----- envoi du colis à Ozone (via la fonction serveur ozone-push) ----- */
 async function cfSendOzone(id,opts){
