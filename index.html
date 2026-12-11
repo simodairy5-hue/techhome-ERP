@@ -244,6 +244,7 @@
   <div class="brand"><span class="dot"></span> Bons de Livraison</div>
   <div class="tabs">
     <button class="tab active" data-view="creer">Nouveau bon</button>
+    <button class="tab" data-view="confirmation">Confirmation</button>
     <button class="tab" data-view="historique">Bons</button>
     <button class="tab" data-view="garantie">Garantie</button>
     <button class="tab" data-view="stock">Stock</button>
@@ -343,6 +344,45 @@
           <div class="doc-stage"><div class="doc" id="doc"></div></div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- =================== CONFIRMATION =================== -->
+  <div class="view" id="view-confirmation">
+    <div class="panel">
+      <div class="panel-h" style="flex-wrap:wrap;gap:8px">
+        Confirmation des commandes <span class="pill" id="cf-count"></span>
+        <span style="margin-left:auto;display:flex;gap:7px;flex-wrap:wrap">
+          <input type="file" id="cf-csv" accept=".csv,text/csv" style="display:none">
+          <button class="btn btn-dark btn-sm" id="cf-import">📥 Importer CSV Shopify</button>
+          <button class="btn btn-ghost btn-sm" id="cf-add">➕ Commande manuelle / WhatsApp</button>
+          <button class="btn btn-primary btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone">⬇ Export Ozone</button>
+        </span>
+      </div>
+      <div style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap" id="cf-filters"></div>
+    </div>
+
+    <div class="panel" id="cf-review" style="display:none">
+      <div class="panel-h" style="flex-wrap:wrap;gap:8px">
+        <span id="cf-rev-title">Commande</span>
+        <span style="margin-left:auto;display:flex;gap:7px;align-items:center">
+          <button class="btn btn-ghost btn-sm" id="cf-prev">←</button>
+          <span id="cf-pos" class="pill"></span>
+          <button class="btn btn-ghost btn-sm" id="cf-next">→</button>
+        </span>
+      </div>
+      <div style="padding:16px" id="cf-rev-body"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">Toutes les commandes <span class="pill" id="cf-all-count"></span></div>
+      <div style="overflow:auto">
+        <table class="data" id="cf-table">
+          <thead><tr><th>Source</th><th>N°</th><th>Client</th><th>Ville</th><th>Produits</th><th>Statut</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="empty" id="cf-empty">Aucune commande. Importe un CSV Shopify ou ajoute une commande manuelle.</div>
     </div>
   </div>
 
@@ -831,6 +871,35 @@
   </div>
 </div>
 
+<div class="modal-bg" id="cf-modal">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-h"><span>➕ Commande manuelle / WhatsApp</span><button class="line-x" id="cfm-close">×</button></div>
+    <div class="modal-b" style="padding:16px 20px">
+      <div class="field"><label>Coller le message WhatsApp (optionnel)</label>
+        <textarea id="cfm-paste" rows="3" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" placeholder="Colle le message du client, puis clique Analyser…"></textarea>
+        <button class="btn btn-ghost btn-sm" id="cfm-parse" style="margin-top:6px">⚙ Analyser le message</button></div>
+      <div class="row">
+        <div class="field"><label>Nom du client *</label><input id="cfm-nom" type="text"></div>
+        <div class="field" style="max-width:170px"><label>Téléphone *</label><input id="cfm-tel" type="text" placeholder="06…"></div>
+      </div>
+      <div class="row">
+        <div class="field" style="max-width:170px"><label>Ville</label><input id="cfm-ville" type="text"></div>
+        <div class="field"><label>Adresse</label><input id="cfm-adr" type="text"></div>
+      </div>
+      <div class="row">
+        <div class="field" style="max-width:150px"><label>Référence produit</label><input id="cfm-ref" type="text" list="bc-prod-dl" placeholder="🔍 stock…"></div>
+        <div class="field"><label>Désignation</label><input id="cfm-des" type="text"></div>
+        <div class="field" style="max-width:80px"><label>Qté</label><input id="cfm-qte" type="number" min="1" value="1"></div>
+      </div>
+      <div class="field"><label>Note</label><input id="cfm-note" type="text" placeholder="optionnel"></div>
+    </div>
+    <div class="modal-f"><span></span><div style="display:flex;gap:9px">
+      <button class="btn btn-ghost" id="cfm-cancel">Annuler</button>
+      <button class="btn btn-primary" id="cfm-save">Ajouter à la file</button>
+    </div></div>
+  </div>
+</div>
+
 <!-- Zone d'impression dédiée -->
 <div id="printArea"><div class="doc" id="docPrint"></div></div>
 <div id="toast"></div>
@@ -839,7 +908,7 @@
 /* ============================================================
    STOCKAGE
 ============================================================ */
-const KEY = {set:'bl_settings', prod:'bl_products', cli:'bl_clients', bon:'bl_bons', gar:'bl_garanties', stock:'bl_stock', mouv:'bl_mouvements', cmd:'bl_commandes', audit:'bl_audit'};
+const KEY = {set:'bl_settings', prod:'bl_products', cli:'bl_clients', bon:'bl_bons', gar:'bl_garanties', stock:'bl_stock', mouv:'bl_mouvements', cmd:'bl_commandes', audit:'bl_audit', conf:'bl_confirm'};
 const HIDE_PRICES = true;   // mode dépôt : masque tout ce qui concerne les prix (mettre false pour réafficher)
 try{ if(HIDE_PRICES) document.body.classList.add('hide-prices'); }catch(e){}
 const CONDITIONS_DEFAUT = `La garantie couvre tout défaut de fabrication pendant la durée indiquée à compter de la date d'achat.
@@ -900,10 +969,11 @@ function reloadAll(){
   stock    = load(KEY.stock,[]);
   mouvements = load(KEY.mouv,[]);
   commandes = load(KEY.cmd,[]);
+  confirms = load(KEY.conf,[]);
   audit = load(KEY.audit,[]);
   normSettings();
   try{ refreshProdSelect(); refreshClientSelect(); garProdSelect(); renderStkProdSelect();
-       renderCatalogue(); renderClients(); renderHistorique(); renderGarHist(); renderGarSelect(); renderGarDurees(); renderStock(); renderBcProdList(); renderBcList(); renderAudit(); fillSettings(); }catch(e){}
+       renderCatalogue(); renderClients(); renderHistorique(); renderGarHist(); renderGarSelect(); renderGarDurees(); renderStock(); renderBcProdList(); renderBcList(); renderAudit(); fillSettings(); try{renderConfirm();}catch(e){} }catch(e){}
 }
 /* ===== MODE ESSAI ===== */
 function enterTestMode(){
@@ -948,6 +1018,7 @@ let garanties= load(KEY.gar,[]);
 let stock    = load(KEY.stock,[]);   // registre produits [{ref,des}]
 let mouvements = load(KEY.mouv,[]);  // journal [{id,date,ref,des,type:'entree'|'sortie',qte,note,motif,cmdNum,cmdId,createdAt}]
 let commandes = load(KEY.cmd,[]);    // bons de commande [{id,num,date,fournisseur,lignes:[{ref,des,qte}],createdAt}]
+let confirms = load(KEY.conf,[]);    // confirmation commandes [{id,source,extNum,date,client:{nom,tel,ville,adresse,note},lignes:[{ref,des,qte}],statut,statutMotif,bonId,canal,createdAt}]
 let audit = load(KEY.audit,[]);      // historique des modifications [{id,ts,action,detail}] (lecture seule)
 normSettings();
 try{ localStorage.setItem(KEY.set,JSON.stringify(settings)); }catch(e){}
@@ -1012,6 +1083,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
   if(t.dataset.view==='parametres' && typeof renderGdRefSelect==='function') renderGdRefSelect();
   if(t.dataset.view==='garantie' && typeof garProdSelect==='function'){ garProdSelect(); try{renderGarDoc();}catch(e){} }
   if(t.dataset.view==='stock' && typeof renderStock==='function') renderStock();
+  if(t.dataset.view==='confirmation' && typeof renderConfirm==='function') renderConfirm();
 }));
 
 /* ============================================================
@@ -3540,11 +3612,206 @@ document.getElementById('mv-print').addEventListener('click',()=>{
 /* ============================================================
    INIT
 ============================================================ */
+/* ============================================================
+   CONFIRMATION DES COMMANDES (import Shopify / WhatsApp → revue → bon + stock)
+============================================================ */
+const CF_STATUTS={attente:{label:'En attente',color:'#b45309',bg:'#fffbeb'},confirme:{label:'Confirmée',color:'#0b7a70',bg:'#ecfdf5'},rappel:{label:'À rappeler',color:'#1d4ed8',bg:'#eff6ff'},annule:{label:'Annulée',color:'#b91c1c',bg:'#fef2f2'}};
+const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
+let cfFilter='attente', cfCurrent=null;
+function cfSave(){ save(KEY.conf,confirms); }
+function cfList(st){ return confirms.filter(c=>!st||c.statut===st); }
+function cfFind(id){ return confirms.find(c=>c.id===id); }
+
+function renderConfirm(){
+  const tb=document.querySelector('#cf-table tbody'); if(!tb) return;
+  const counts={attente:0,confirme:0,rappel:0,annule:0};
+  confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; });
+  document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
+  const fdiv=document.getElementById('cf-filters');
+  const chips=[['attente','En attente'],['confirme','Confirmées'],['rappel','À rappeler'],['annule','Annulées'],['','Toutes']];
+  fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; return `<button class="btn btn-sm ${on?'btn-dark':'btn-ghost'}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
+  fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; renderConfirm(); });
+  const rows=cfList(cfFilter);
+  document.getElementById('cf-all-count').textContent=rows.length;
+  document.getElementById('cf-empty').style.display=rows.length?'none':'block';
+  document.getElementById('cf-table').style.display=rows.length?'table':'none';
+  tb.innerHTML=rows.map(c=>{
+    const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
+    const prod=(c.lignes||[]).map(l=>`${l.qte}× ${esc(l.des||l.ref||'?')}`).join(', ');
+    const src={shopify:'🛒 Shopify',whatsapp:'💬 WhatsApp',manuel:'✍ Manuel'}[c.source]||esc(c.source||'');
+    return `<tr data-cfrow="${c.id}" style="cursor:pointer">
+      <td style="white-space:nowrap;font-size:12px">${src}</td>
+      <td style="font-weight:600">${esc(c.extNum||'—')}</td>
+      <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
+      <td>${esc(c.client.ville||'—')}</td>
+      <td style="font-size:12px">${esc(prod)||'—'}</td>
+      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}</td>
+      <td class="tright"><button class="btn btn-ghost btn-sm" data-cfopen="${c.id}">Revoir</button></td>
+    </tr>`;
+  }).join('');
+  tb.querySelectorAll('[data-cfopen]').forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); cfOpen(b.dataset.cfopen); });
+  tb.querySelectorAll('[data-cfrow]').forEach(r=>r.onclick=()=>cfOpen(r.dataset.cfrow));
+  if(cfCurrent && cfFind(cfCurrent)) renderCfReview(); else { cfCurrent=null; document.getElementById('cf-review').style.display='none'; }
+}
+function cfOpen(id){ cfCurrent=id; document.getElementById('cf-review').style.display='block'; renderCfReview(); try{document.getElementById('cf-review').scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){} }
+function cfNav(d){ const q=cfList(cfFilter); const i=q.findIndex(x=>x.id===cfCurrent); if(i<0){ if(q.length)cfOpen(q[0].id); return; } const j=i+d; if(j>=0&&j<q.length) cfOpen(q[j].id); }
+function cfGrab(c){
+  if(!c||cfCurrent!==c.id) return;
+  const g=id=>{ const e=document.getElementById(id); return e?e.value.trim():undefined; };
+  const nom=g('cr-nom'); if(nom!==undefined){ c.client.nom=nom; c.client.tel=g('cr-tel')||''; c.client.ville=g('cr-ville')||''; c.client.adresse=g('cr-adr')||''; c.client.note=g('cr-note')||''; }
+  document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>{ const i=+inp.dataset.i,f=inp.dataset.cl; if(!c.lignes[i])return; if(f==='qte')c.lignes[i].qte=parseInt(inp.value)||1; else c.lignes[i][f]=inp.value.trim(); });
+  cfSave();
+}
+function renderCfReview(){
+  const c=cfFind(cfCurrent); if(!c){ document.getElementById('cf-review').style.display='none'; return; }
+  const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
+  document.getElementById('cf-rev-title').innerHTML=`${esc(c.extNum||'Commande')} <span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>`;
+  const queue=cfList(cfFilter); const pos=queue.findIndex(x=>x.id===c.id);
+  document.getElementById('cf-pos').textContent=(pos>=0?(pos+1):'–')+' / '+queue.length;
+  const lignes=(c.lignes||[]).map((l,i)=>`<tr>
+      <td><input data-cl="ref" data-i="${i}" value="${esc(l.ref||'')}" list="bc-prod-dl" style="width:100%;${CFINP}"></td>
+      <td><input data-cl="des" data-i="${i}" value="${esc(l.des||'')}" style="width:100%;${CFINP}"></td>
+      <td><input data-cl="qte" data-i="${i}" type="number" min="1" value="${l.qte||1}" style="width:60px;${CFINP}"></td>
+      <td class="tright"><button class="btn btn-ghost btn-sm" data-cldel="${i}">✕</button></td></tr>`).join('');
+  document.getElementById('cf-rev-body').innerHTML=`
+    <div class="row">
+      <div class="field"><label>Nom du client</label><input id="cr-nom" value="${esc(c.client.nom||'')}"></div>
+      <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"></div>
+    </div>
+    <div class="row">
+      <div class="field" style="max-width:180px"><label>Ville</label><input id="cr-ville" value="${esc(c.client.ville||'')}"></div>
+      <div class="field"><label>Adresse</label><input id="cr-adr" value="${esc(c.client.adresse||'')}"></div>
+    </div>
+    <div class="field"><label>Note</label><input id="cr-note" value="${esc(c.client.note||'')}"></div>
+    <div style="margin:12px 0 6px;font-weight:700;color:#334155">Produits</div>
+    <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
+    <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
+    <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
+      <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé → créer le bon</button>
+      <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#1d4ed8;border-color:#1d4ed8">⏳ Pas de réponse / à rappeler</button>
+      <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
+      <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
+    </div>
+    ${c.bonId?'<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Bon de livraison généré (stock décompté).</div>':''}
+    ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
+  ['nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
+  document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
+  document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
+  document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
+  document.getElementById('cr-confirm').onclick=()=>cfConfirm(c.id);
+  document.getElementById('cr-rappel').onclick=()=>cfSetStatut(c.id,'rappel');
+  document.getElementById('cr-annule').onclick=()=>cfSetStatut(c.id,'annule');
+  document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
+}
+function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Marquée à rappeler'); renderConfirm(); }
+function cfConfirm(id){
+  const c=cfFind(id); if(!c)return; cfGrab(c);
+  const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
+  if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
+  if(c.bonId && bons.some(b=>b.id===c.bonId)){ if(!confirm('Un bon existe déjà pour cette commande. En créer un nouveau ?')) return; }
+  const canal=c.canal||'ozone', date=todayISO();
+  const bon={ id:uid(), createdAt:Date.now(), num:nextBonNum(canal,date), canal, date, rep:settings.rep||'',
+    client:{nom:c.client.nom||'',prenom:'',tel:c.client.tel||'',ville:c.client.ville||'',note:[c.client.adresse,c.client.note].filter(Boolean).join(' · '),code:''},
+    lignes:valid.map(l=>({ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:c.extNum||''})), total:0 };
+  bons.unshift(bon);
+  bumpBonSeq(bon.canal,bon.num,bon.date);
+  bon.stockDone=true; bon.stockMotif=(CANAUX[canal]&&CANAUX[canal].motif)||'vente'; bon.stockDecDate=date;
+  syncBonStock(bon);
+  save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
+  c.statut='confirme'; c.statutMotif=''; c.bonId=bon.id; cfSave();
+  try{renderHistorique();}catch(e){} try{renderStock();}catch(e){}
+  try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||'')+' → Bon '+bon.num+' (stock décompté)');}catch(e){}
+  toast('Confirmée ✓ Bon '+bon.num+' créé · stock décompté'); renderConfirm();
+}
+function cfToGarantie(id){
+  const c=cfFind(id); if(!c)return; cfGrab(c);
+  const first=(c.lignes||[])[0]||{};
+  document.querySelector('.tab[data-view="garantie"]').click();
+  try{ garReset(); }catch(e){}
+  const set=(i,v)=>{ const e=document.getElementById(i); if(e) e.value=v||''; };
+  set('g-client',c.client.nom); set('g-tel',c.client.tel); set('g-ville',c.client.ville);
+  set('g-ref',first.ref); set('g-des',first.des);
+  const gd=document.getElementById('g-date'); if(gd&&!gd.value) gd.value=todayISO();
+  try{ renderGarDoc(); }catch(e){}
+  toast('Infos de la commande reprises dans la garantie');
+}
+/* ----- import / ajout ----- */
+function cfParseCSV(text){
+  const rows=[]; let row=[],field='',i=0,q=false; text=String(text).replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  while(i<text.length){ const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){ field+='"'; i+=2; continue; } q=false; i++; continue; } field+=ch; i++; continue; }
+    if(ch==='"'){ q=true; i++; continue; }
+    if(ch===','){ row.push(field); field=''; i++; continue; }
+    if(ch==='\n'){ row.push(field); rows.push(row); row=[]; field=''; i++; continue; }
+    field+=ch; i++; }
+  if(field.length||row.length){ row.push(field); rows.push(row); }
+  return rows;
+}
+function importShopifyCSV(text){
+  const rows=cfParseCSV(text); if(rows.length<2){ toast('CSV vide',true); return; }
+  const head=rows[0].map(h=>h.trim()); const idx=n=>head.indexOf(n); const col=(r,n)=>{ const j=idx(n); return j>=0?String(r[j]||'').trim():''; };
+  const iName=idx('Name'); if(iName<0){ toast('Format Shopify non reconnu (colonne « Name » absente)',true); return; }
+  const byOrder={};
+  for(let k=1;k<rows.length;k++){ const r=rows[k]; if(!r.length)continue; const name=String(r[iName]||'').trim(); if(!name)continue;
+    if(!byOrder[name]){ byOrder[name]={ extNum:name, date:(col(r,'Created at')||'').slice(0,10)||todayISO(),
+      client:{ nom:col(r,'Shipping Name')||col(r,'Billing Name')||'', tel:col(r,'Shipping Phone')||col(r,'Phone')||col(r,'Billing Phone')||'',
+        ville:col(r,'Shipping City')||col(r,'Billing City')||'',
+        adresse:[col(r,'Shipping Address1'),col(r,'Shipping Address2')].filter(Boolean).join(' ')||[col(r,'Billing Address1'),col(r,'Billing Address2')].filter(Boolean).join(' '),
+        note:col(r,'Notes')||'' }, lignes:[] }; }
+    const ln=col(r,'Lineitem name'), lq=col(r,'Lineitem quantity'), ls=col(r,'Lineitem sku');
+    if(ln) byOrder[name].lignes.push({ref:(ls||'').toUpperCase(),des:ln,qte:parseInt(lq)||1}); }
+  let added=0,skipped=0;
+  Object.values(byOrder).forEach(o=>{ if(confirms.some(c=>c.source==='shopify'&&c.extNum===o.extNum)){ skipped++; return; }
+    confirms.unshift({id:uid(),source:'shopify',extNum:o.extNum,date:o.date,client:o.client,lignes:o.lignes,statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()}); added++; });
+  cfSave(); renderConfirm();
+  toast(added+' commande(s) importée(s)'+(skipped?(' · '+skipped+' déjà présente(s)'):''));
+}
+function cfParseWhatsapp(txt){
+  const out={tel:'',nom:'',ville:'',adresse:'',note:String(txt||'').trim()};
+  const tel=(txt.match(/0[5-7](?:[\s.\-]?\d){8}/)||[])[0]; if(tel) out.tel=tel.replace(/[\s.\-]/g,'');
+  const mn=txt.match(/nom\s*[:\-]\s*(.+)/i); if(mn) out.nom=mn[1].split('\n')[0].trim();
+  const mv=txt.match(/ville\s*[:\-]\s*(.+)/i); if(mv) out.ville=mv[1].split('\n')[0].trim();
+  const ma=txt.match(/adresse\s*[:\-]\s*(.+)/i); if(ma) out.adresse=ma[1].split('\n')[0].trim();
+  return out;
+}
+function cfExport(){
+  const done=confirms.filter(c=>c.statut==='confirme');
+  if(!done.length){ toast('Aucune commande confirmée à exporter',true); return; }
+  const head=['N° commande','Nom','Téléphone','Ville','Adresse','Produit','Référence','Quantité','Note'];
+  const lines=[head];
+  done.forEach(c=>{ (c.lignes||[]).forEach(l=>{ lines.push([c.extNum||'',c.client.nom||'',c.client.tel||'',c.client.ville||'',c.client.adresse||'',l.des||'',l.ref||'',l.qte||1,c.client.note||'']); }); });
+  const csv=lines.map(r=>r.map(v=>{ v=String(v==null?'':v); return /[",\n;]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(',')).join('\n');
+  const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='commandes_confirmees_'+todayISO()+'.csv'; a.click();
+  toast(done.length+' commande(s) exportée(s) — format provisoire (en attente du modèle Ozone)');
+}
+/* ----- câblage boutons Confirmation ----- */
+try{
+  document.getElementById('cf-import').onclick=()=>document.getElementById('cf-csv').click();
+  document.getElementById('cf-csv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{importShopifyCSV(String(rd.result));}catch(err){toast('Erreur lecture CSV',true);} e.target.value=''; }; rd.readAsText(f,'utf-8'); };
+  document.getElementById('cf-export').onclick=cfExport;
+  document.getElementById('cf-prev').onclick=()=>cfNav(-1);
+  document.getElementById('cf-next').onclick=()=>cfNav(1);
+  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; document.getElementById('cf-modal').classList.add('show'); };
+  document.getElementById('cfm-close').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
+  document.getElementById('cfm-cancel').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
+  document.getElementById('cfm-parse').onclick=()=>{ const p=cfParseWhatsapp(document.getElementById('cfm-paste').value); const s=(i,v)=>{ if(v){const e=document.getElementById(i);if(e)e.value=v;} }; s('cfm-tel',p.tel); s('cfm-nom',p.nom); s('cfm-ville',p.ville); s('cfm-adr',p.adresse); if(!document.getElementById('cfm-note').value)document.getElementById('cfm-note').value=p.note; toast('Message analysé — vérifie les champs'); };
+  document.getElementById('cfm-save').onclick=()=>{
+    const nom=document.getElementById('cfm-nom').value.trim(), tel=document.getElementById('cfm-tel').value.trim();
+    if(!nom){ toast('Indique le nom',true); return; } if(!tel){ toast('Indique le téléphone',true); return; }
+    const ref=document.getElementById('cfm-ref').value.trim(), des=document.getElementById('cfm-des').value.trim(), qte=parseInt(document.getElementById('cfm-qte').value)||1;
+    const lignes=(ref||des)?[{ref:ref.toUpperCase(),des:des||ref,qte}]:[];
+    const src=document.getElementById('cfm-paste').value.trim()?'whatsapp':'manuel';
+    confirms.unshift({id:uid(),source:src,extNum:'',date:todayISO(),client:{nom,tel,ville:document.getElementById('cfm-ville').value.trim(),adresse:document.getElementById('cfm-adr').value.trim(),note:document.getElementById('cfm-note').value.trim()},lignes,statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
+    cfSave(); document.getElementById('cf-modal').classList.remove('show'); renderConfirm(); toast('Commande ajoutée à la file');
+  };
+}catch(e){}
+
 /* stock : dates par défaut (la migration tourne après la synchro cloud) */
 try{ document.getElementById('mv-jour').value=todayISO(); }catch(e){}
 try{ renderBcProdList(); bcResetForm(); renderBcList(); renderAudit(); }catch(e){}
 refreshProdSelect(); refreshClientSelect(); garProdSelect(); renderStkProdSelect();
-renderCatalogue(); renderClients(); renderHistorique(); renderGarHist(); renderGarSelect(); renderGarDurees(); renderStock(); fillSettings();
+renderCatalogue(); renderClients(); renderHistorique(); renderGarHist(); renderGarSelect(); renderGarDurees(); renderStock(); fillSettings(); try{renderConfirm();}catch(e){}
 if(HIDE_PRICES){
   const ct=document.querySelector('.tab[data-view="catalogue"]'); if(ct) ct.style.display='none';
   const tb=document.getElementById('btn-tarif'); if(tb) tb.style.display='none';
