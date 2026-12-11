@@ -3646,7 +3646,7 @@ function renderConfirm(){
       <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
       <td>${esc(c.client.ville||'—')}</td>
       <td style="font-size:12px">${esc(prod)||'—'}</td>
-      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}</td>
+      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?' <span class="cmd-badge" style="background:#eef2ff;color:#0b7a70">📦</span>':(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}</td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cfopen="${c.id}">Revoir</button></td>
     </tr>`;
   }).join('');
@@ -3676,6 +3676,10 @@ function renderCfReview(){
       <td><input data-cl="des" data-i="${i}" value="${esc(l.des||'')}" style="width:100%;${CFINP}"></td>
       <td><input data-cl="qte" data-i="${i}" type="number" min="1" value="${l.qte||1}" style="width:60px;${CFINP}"></td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cldel="${i}">✕</button></td></tr>`).join('');
+  let ozStatus='';
+  if(c.ozSending) ozStatus='<div style="margin-top:8px;font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:7px 10px">⏳ Envoi du colis à Ozone…</div>';
+  else if(c.ozSent) ozStatus='<div style="margin-top:8px;font-size:12px;color:#0b7a70;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:7px 10px">📦 Colis créé chez Ozone'+(c.ozTracking?(' — <b>'+esc(c.ozTracking)+'</b>'):'')+'</div>';
+  else if(c.ozError) ozStatus='<div style="margin-top:8px;font-size:12px;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:7px 10px">⚠ Ozone : '+esc(c.ozError)+' <button class="btn btn-ghost btn-sm" id="cr-ozretry" style="margin-left:6px;color:#0b7a70;border-color:#0b7a70">Renvoyer</button></div>';
   document.getElementById('cf-rev-body').innerHTML=`
     <div class="row">
       <div class="field" style="max-width:210px"><label>N° commande (Code suivi Ozone)</label><input id="cr-oznum" value="${esc(c.ozNum||settings.ozNext||'')}" placeholder="26n221"></div>
@@ -3697,15 +3701,19 @@ function renderCfReview(){
       <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé → créer le bon</button>
       <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#1d4ed8;border-color:#1d4ed8">⏳ Pas de réponse / à rappeler</button>
       <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
+      <button class="btn btn-ghost btn-sm" id="cr-ozone" style="color:#0b7a70;border-color:#0b7a70">📦 Envoyer à Ozone</button>
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
     ${c.bonId?'<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Bon de livraison généré (stock décompté).</div>':''}
+    ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
   document.getElementById('cr-confirm').onclick=()=>cfConfirm(c.id);
+  document.getElementById('cr-ozone').onclick=()=>cfSendOzone(c.id);
+  { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
   document.getElementById('cr-rappel').onclick=()=>cfSetStatut(c.id,'rappel');
   document.getElementById('cr-annule').onclick=()=>cfSetStatut(c.id,'annule');
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
@@ -3733,7 +3741,47 @@ function cfConfirm(id){
   c.statut='confirme'; c.statutMotif=''; c.bonId=bon.id; cfSave();
   try{renderHistorique();}catch(e){} try{renderStock();}catch(e){}
   try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||'')+' → Bon '+bon.num+' (stock décompté)');}catch(e){}
-  toast('Confirmée ✓ Bon '+bon.num+' créé · stock décompté'); renderConfirm();
+  toast('Confirmée ✓ Bon '+bon.num+' · stock décompté · envoi à Ozone…'); renderConfirm();
+  cfSendOzone(c.id,{fromConfirm:true});
+}
+/* ----- envoi du colis à Ozone (via la fonction serveur ozone-push) ----- */
+async function cfSendOzone(id,opts){
+  opts=opts||{};
+  const c=cfFind(id); if(!c) return;
+  if(!supa){ toast('Hors ligne — envoi Ozone impossible',true); return; }
+  if(cfCurrent===c.id){ cfGrab(c); }
+  const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
+  if(!valid.length){ toast('Aucun produit à envoyer',true); return; }
+  if(!(c.client.ville||'').trim()){ toast('Renseigne la ville avant d\'envoyer à Ozone',true); return; }
+  const body={
+    trackingNumber:(c.ozNum||'').trim(),
+    nom:c.client.nom||'', tel:c.client.tel||'',
+    ville:c.client.ville||'', adresse:c.client.adresse||'',
+    note:c.client.note||'', prix:(+c.prix||0),
+    nature:valid.map(l=>l.des||l.ref).filter(Boolean).join(', ').slice(0,120),
+    echange:(/échange|echange/i.test(c.client.note||''))||!!c.echange,
+    products:valid.map(l=>({ref:stockKey(l.ref||l.des||''),qte:+l.qte||1}))
+  };
+  c.ozSending=true; c.ozError=''; cfSave(); if(cfCurrent===c.id) renderCfReview();
+  try{
+    const {data,error}=await supa.functions.invoke('ozone-push',{body});
+    let payload=data;
+    if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
+    c.ozSending=false;
+    if(payload&&payload.ok){
+      c.ozSent=true; c.ozTracking=payload.tracking||c.ozNum||''; c.ozError='';
+      cfSave(); try{logAudit('creation','Colis Ozone créé '+(c.ozTracking||'')+' · '+(c.client.nom||''));}catch(e){}
+      toast('📦 Colis créé chez Ozone ✓'+(payload.tracking?(' — '+payload.tracking):''));
+    }else{
+      const msg=(payload&&(payload.message||payload.error))||(error&&error.message)||'Réponse Ozone inattendue';
+      c.ozSent=false; c.ozError=msg; cfSave();
+      toast('Ozone : '+msg,true);
+    }
+  }catch(e){
+    c.ozSending=false; c.ozSent=false; c.ozError=String((e&&e.message)||e); cfSave();
+    toast('Envoi Ozone échoué',true);
+  }
+  renderConfirm();
 }
 function cfToGarantie(id){
   const c=cfFind(id); if(!c)return; cfGrab(c);
