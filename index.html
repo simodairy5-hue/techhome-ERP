@@ -3840,6 +3840,8 @@ try{
     cfSave(); document.getElementById('cf-modal').classList.remove('show'); renderConfirm(); toast('Commande ajoutée à la file');
   };
 }catch(e){}
+/* rafraîchissement auto des commandes Shopify tant qu'on est sur l'onglet Confirmation */
+setInterval(()=>{ try{ const v=document.getElementById('view-confirmation'); if(v&&v.classList.contains('active')&&typeof cfSyncShopify==='function') cfSyncShopify(true); }catch(e){} }, 40000);
 
 /* stock : dates par défaut (la migration tourne après la synchro cloud) */
 try{ document.getElementById('mv-jour').value=todayISO(); }catch(e){}
