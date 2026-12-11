@@ -354,7 +354,8 @@
         Confirmation des commandes <span class="pill" id="cf-count"></span>
         <span style="margin-left:auto;display:flex;gap:7px;flex-wrap:wrap">
           <input type="file" id="cf-csv" accept=".csv,text/csv" style="display:none">
-          <button class="btn btn-dark btn-sm" id="cf-import">📥 Importer CSV Shopify</button>
+          <button class="btn btn-primary btn-sm" id="cf-sync" title="Récupérer les nouvelles commandes Shopify">🔄 Synchroniser Shopify</button>
+          <button class="btn btn-ghost btn-sm" id="cf-import">📥 Importer CSV Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-add">➕ Commande manuelle / WhatsApp</button>
           <button class="btn btn-primary btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone">⬇ Export Ozone</button>
         </span>
@@ -1083,7 +1084,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
   if(t.dataset.view==='parametres' && typeof renderGdRefSelect==='function') renderGdRefSelect();
   if(t.dataset.view==='garantie' && typeof garProdSelect==='function'){ garProdSelect(); try{renderGarDoc();}catch(e){} }
   if(t.dataset.view==='stock' && typeof renderStock==='function') renderStock();
-  if(t.dataset.view==='confirmation' && typeof renderConfirm==='function') renderConfirm();
+  if(t.dataset.view==='confirmation' && typeof renderConfirm==='function'){ renderConfirm(); try{cfSyncShopify(true);}catch(e){} }
 }));
 
 /* ============================================================
@@ -3785,8 +3786,29 @@ function cfExport(){
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='commandes_confirmees_'+todayISO()+'.csv'; a.click();
   toast(done.length+' commande(s) exportée(s) — format provisoire (en attente du modèle Ozone)');
 }
+/* ----- Synchronisation Shopify (lit les commandes reçues par le serveur) ----- */
+async function cfSyncShopify(silent){
+  if(!supa){ if(!silent) toast('Hors ligne — synchro impossible',true); return; }
+  try{
+    const {data,error}=await supa.from('shopify_inbox').select('order_id,order_number,payload').eq('imported',false).order('received_at',{ascending:true});
+    if(error) throw error;
+    let added=0; const ids=[];
+    (data||[]).forEach(r=>{ ids.push(r.order_id); const o=r.payload; if(!o) return;
+      const ext=o.extNum||r.order_number||'';
+      if(ext && confirms.some(c=>c.source==='shopify'&&c.extNum===ext)) return;   // déjà présente
+      confirms.unshift({id:uid(),source:'shopify',extNum:ext,date:o.date||todayISO(),
+        client:o.client||{nom:'',tel:'',ville:'',adresse:'',note:''},lignes:o.lignes||[],
+        statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
+      added++;
+    });
+    if(ids.length) await supa.from('shopify_inbox').update({imported:true}).in('order_id',ids);
+    if(added){ cfSave(); renderConfirm(); }
+    if(!silent) toast(added?(added+' nouvelle(s) commande(s) Shopify ✓'):'Aucune nouvelle commande');
+  }catch(e){ if(!silent) toast('Synchro impossible',true); }
+}
 /* ----- câblage boutons Confirmation ----- */
 try{
+  document.getElementById('cf-sync').onclick=()=>cfSyncShopify(false);
   document.getElementById('cf-import').onclick=()=>document.getElementById('cf-csv').click();
   document.getElementById('cf-csv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{importShopifyCSV(String(rd.result));}catch(err){toast('Erreur lecture CSV',true);} e.target.value=''; }; rd.readAsText(f,'utf-8'); };
   document.getElementById('cf-export').onclick=cfExport;
