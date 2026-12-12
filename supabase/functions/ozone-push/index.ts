@@ -100,9 +100,28 @@ Deno.serve(async (req) => {
   } catch (e) {
     return json({ error: "reseau_ozone", message: String(e) }, 502);
   }
+  console.log("OZONE add-parcel status", r.status, "body:", txt.slice(0, 1500));
   let data: any; try { data = JSON.parse(txt); } catch { data = { raw: txt }; }
-  if (!r.ok) return json({ error: "ozone_refus", status: r.status, data }, 502);
 
-  const tracking = data["TRACKING-NUMBER"] || data.tracking || data["tracking-number"] || "";
+  // cherche un numéro de suivi dans les formes de réponse possibles (direct ou imbriqué)
+  const dig = (d: any): string => {
+    if (!d || typeof d !== "object") return "";
+    const direct = d["TRACKING-NUMBER"] || d["tracking-number"] || d["TRACKINGNUMBER"] || d.tracking || "";
+    if (direct) return String(direct);
+    for (const k of ["RESULT", "result", "DATA", "data", "PARCEL", "parcel", "RESPONSE", "response"]) {
+      if (d[k] && typeof d[k] === "object") { const t = dig(d[k]); if (t) return t; }
+    }
+    return "";
+  };
+  const tracking = dig(data);
+  const msg = (data && (data.MESSAGE || data.message || data.ERROR || data.error ||
+    (data.RESULT && (data.RESULT.MESSAGE || data.RESULT.message || data.RESULT.ERROR)))) || "";
+
+  // succès UNIQUEMENT si Ozone renvoie un vrai numéro de suivi ; sinon on remonte la réponse brute
+  if (!r.ok || !tracking) {
+    return json({ error: "ozone_refus", status: r.status,
+      message: msg || "Ozone n'a pas renvoyé de numéro de suivi — colis probablement non créé.",
+      data }, 502);
+  }
   return json({ ok: true, tracking, cityId: cid, data });
 });

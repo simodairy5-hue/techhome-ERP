@@ -3897,7 +3897,8 @@ async function cfSendOzone(id,opts){
       toast('📦 Colis créé chez Ozone ✓'+(payload.tracking?(' — '+payload.tracking):''));
     }else{
       const msg=(payload&&(payload.message||payload.error))||(error&&error.message)||'Réponse Ozone inattendue';
-      c.ozSent=false; c.ozError=msg; cfSave();
+      const raw=(payload&&payload.data)?(' · réponse Ozone : '+JSON.stringify(payload.data).slice(0,400)):'';
+      c.ozSent=false; c.ozError=msg+raw; cfSave();
       toast('Ozone : '+msg,true);
     }
   }catch(e){
