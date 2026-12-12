@@ -3629,6 +3629,15 @@ let cfFilter='attente', cfCurrent=null;
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
 let ozCities=[];
 function ozNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
+/* téléphone marocain → format local Ozone : 0XXXXXXXXX */
+function ozPhone(t){
+  let s=String(t||'').replace(/\D/g,'');
+  if(s.startsWith('00212')) s=s.slice(5);
+  else if(s.startsWith('212')) s=s.slice(3);
+  s=s.replace(/^0+/,'');
+  if(s.length>9) s=s.slice(-9);
+  return s?('0'+s):'';
+}
 function ozCityMatch(v){ // null=vide, 'unknown'=liste pas chargée, string=nom Ozone exact, false=introuvable
   const want=ozNorm(v); if(!want) return null;
   if(!ozCities.length) return 'unknown';
@@ -3651,6 +3660,14 @@ async function loadOzCities(force){
       fillOzCitiesDL(); if(cfCurrent&&typeof cfVilleSync==='function') cfVilleSync();
     }
   }catch(e){}
+}
+function cfTelSync(){
+  const el=document.getElementById('cr-tel'), hint=document.getElementById('cr-tel-hint'); if(!el) return;
+  const v=el.value.trim(); const n=ozPhone(v);
+  if(!v){ if(hint) hint.innerHTML=''; return; }
+  if(n && n!==v.replace(/\s/g,'')) { if(hint) hint.innerHTML='<span style="color:#0b7a70">→ '+esc(n)+' (format Ozone)</span>'; }
+  else if(n && n.length===10){ if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ '+esc(n)+'</span>'; }
+  else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ numéro incomplet</span>'; }
 }
 function cfVilleSync(){
   const el=document.getElementById('cr-ville'), hint=document.getElementById('cr-ville-hint'); if(!el) return;
@@ -3737,7 +3754,7 @@ function renderCfReview(){
     </div>
     <div class="row">
       <div class="field"><label>Nom du client (Destinataire)</label><input id="cr-nom" value="${esc(c.client.nom||'')}"></div>
-      <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"></div>
+      <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"><div id="cr-tel-hint" style="font-size:10.5px;margin-top:2px"></div></div>
     </div>
     <div class="row">
       <div class="field" style="max-width:220px"><label>Ville</label><input id="cr-ville" list="oz-cities-dl" value="${esc(c.client.ville||'')}" placeholder="🔍 ville Ozone…"><div id="cr-ville-hint" style="font-size:10.5px;margin-top:2px"></div></div>
@@ -3759,6 +3776,7 @@ function renderCfReview(){
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
+  { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
   document.querySelectorAll('#cr-lines [data-cl="ref"]').forEach(inp=>{ const i=+inp.dataset.i;
     inp.oninput=()=>cfLineRefSync(i,false);
@@ -3784,6 +3802,7 @@ function cfConfirm(id){
   const vmatch=ozCityMatch((c.client.ville||'').trim());
   if(vmatch===false){ toast('Ville inconnue chez Ozone — corrige-la via la liste déroulante',true); return; }
   if(typeof vmatch==='string') c.client.ville=vmatch; // aligne sur l'orthographe officielle Ozone
+  { const np=ozPhone(c.client.tel); if(np) c.client.tel=np; } // format tél local Ozone
   // N° commande Ozone (Code suivi) : on prend ce qui est saisi, sinon le prochain du compteur ; puis on avance le compteur
   const ozNum=(c.ozNum||settings.ozNext||'').trim(); c.ozNum=ozNum;
   if(ozNum){ settings.ozNext=ozIncr(ozNum); try{save(KEY.set,settings);}catch(e){} }
@@ -3859,7 +3878,7 @@ async function cfSendOzone(id,opts){
   if(!(c.client.ville||'').trim()){ toast('Renseigne la ville avant d\'envoyer à Ozone',true); return; }
   const body={
     trackingNumber:(c.ozNum||'').trim(),
-    nom:c.client.nom||'', tel:c.client.tel||'',
+    nom:c.client.nom||'', tel:ozPhone(c.client.tel)||c.client.tel||'',
     ville:c.client.ville||'', adresse:c.client.adresse||'',
     note:c.client.note||'', prix:(+c.prix||0),
     nature:valid.map(l=>l.des||l.ref).filter(Boolean).join(', ').slice(0,120),
