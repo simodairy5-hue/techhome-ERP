@@ -3769,7 +3769,7 @@ function renderCfReview(){
     <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center;margin:10px 0 2px;font-size:13px">
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-open" ${ozOpenChk?'checked':''}> Ouvrir le colis</label>
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-fragile" ${c.ozFragile?'checked':''}> Fragile</label>
-      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-echange" ${isEch?'checked':''}> Échange <span style="color:var(--muted)">— mets « échange (ancien N°) » dans le commentaire</span></label>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-echange" ${isEch?'checked':''}> Échange</label>
     </div>
     <div style="margin:12px 0 6px;font-weight:700;color:#334155">Produits</div>
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
@@ -3788,7 +3788,15 @@ function renderCfReview(){
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
-  ['cr-open','cr-fragile','cr-echange'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); }; });
+  ['cr-open','cr-fragile'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); }; });
+  { const ec=document.getElementById('cr-echange'); if(ec) ec.onchange=()=>{
+      const noteEl=document.getElementById('cr-note');
+      if(ec.checked){
+        if(noteEl && !/échange|echange/i.test(noteEl.value)) noteEl.value=(noteEl.value.trim()?(noteEl.value.trim()+' · '):'')+'échange ()';
+        if(noteEl){ const pos=noteEl.value.lastIndexOf('(')+1; noteEl.focus(); try{ noteEl.setSelectionRange(pos,pos); }catch(e){} }
+      } else if(noteEl){ noteEl.value=noteEl.value.replace(/\s*·?\s*(?:échange|echange)\s*\([^)]*\)\s*/i,'').trim(); }
+      cfGrab(c);
+    }; }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
   document.querySelectorAll('#cr-lines [data-cl="ref"]').forEach(inp=>{ const i=+inp.dataset.i;
     inp.oninput=()=>cfLineRefSync(i,false);
