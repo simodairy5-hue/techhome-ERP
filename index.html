@@ -3768,6 +3768,7 @@ function renderCfReview(){
       <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé → envoyer à Ozone</button>
       <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#1d4ed8;border-color:#1d4ed8">⏳ Pas de réponse / à rappeler</button>
       <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
+      ${c.statut!=='attente'?'<button class="btn btn-ghost btn-sm" id="cr-reopen" style="color:#475569">↩ Remettre en attente</button>':''}
       <button class="btn btn-ghost btn-sm" id="cr-ozone" style="color:#0b7a70;border-color:#0b7a70">📦 Envoyer à Ozone</button>
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
@@ -3789,9 +3790,18 @@ function renderCfReview(){
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
   document.getElementById('cr-rappel').onclick=()=>cfSetStatut(c.id,'rappel');
   document.getElementById('cr-annule').onclick=()=>cfSetStatut(c.id,'annule');
+  { const rb=document.getElementById('cr-reopen'); if(rb) rb.onclick=()=>cfReopen(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
 function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Marquée à rappeler'); renderConfirm(); }
+function cfReopen(id){
+  const c=cfFind(id); if(!c)return;
+  if(c.bonId){ toast('Déjà dans le bon du jour — retire-la du bon d\'abord',true); return; }
+  if(c.ozSent){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nLe remettre en attente ne le supprime PAS chez Ozone — pense à le supprimer là-bas.\n\nContinuer ?')) return; }
+  c.statut='attente'; c.statutMotif=''; c.ozSent=false; c.ozError=''; cfSave();
+  try{logAudit('modification','Commande remise en attente '+(c.extNum||c.client.nom||''));}catch(e){}
+  toast('Commande remise en attente'); renderConfirm();
+}
 /* incrémente un code type « 26n221 » → « 26n222 » (dernier groupe de chiffres) */
 function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!m) return code; return m[1]+String(parseInt(m[2],10)+1).padStart(m[2].length,'0')+m[3]; }
 function cfConfirm(id){
