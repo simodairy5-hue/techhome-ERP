@@ -3677,14 +3677,26 @@ function cfVilleSync(){
   else if(m){ if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ '+esc(m)+'</span>'; el.style.borderColor='#0b7a70'; }
   else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
 }
-function cfLineRefSync(i,fill){
+function cfLineRefSync(i){
   const refEl=document.querySelector('#cr-lines [data-cl="ref"][data-i="'+i+'"]');
   const desEl=document.querySelector('#cr-lines [data-cl="des"][data-i="'+i+'"]');
   const hint=document.querySelector('#cr-lines [data-hint="'+i+'"]');
   if(!refEl) return; const ref=refEl.value.trim();
-  if(ref && bcIsKnown(ref)){ if(fill&&desEl){ const d=bcProdDes(ref); if(d) desEl.value=d; } if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ du stock</span>'; }
-  else if(ref){ if(hint) hint.innerHTML='<span style="color:#b45309">⚠ nouveau produit</span>'; }
+  if(ref && bcIsKnown(ref)){ const d=bcProdDes(ref); if(d && desEl) desEl.value=d; if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ du stock</span>'; }
+  else if(ref){ if(hint) hint.innerHTML='<span style="color:#b45309">⚠ nouveau produit</span> <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;color:#0b7a70;border-color:#0b7a70" onclick="cfCreateLineProduct('+i+')">➕ Créer dans le stock</button>'; }
   else { if(hint) hint.innerHTML=''; }
+}
+function cfCreateLineProduct(i){
+  const c=cfFind(cfCurrent); if(!c) return;
+  const refEl=document.querySelector('#cr-lines [data-cl="ref"][data-i="'+i+'"]');
+  const desEl=document.querySelector('#cr-lines [data-cl="des"][data-i="'+i+'"]');
+  const ref=refEl?refEl.value.trim():''; const des=desEl?desEl.value.trim():'';
+  if(!ref){ toast('Mets une référence d\'abord',true); return; }
+  if(bcIsKnown(ref)){ toast('Déjà dans le stock',true); return; }
+  cfGrab(c);
+  createProduct(ref,des,0);
+  toast('Produit '+stockKey(ref)+' créé dans le stock ✓');
+  try{renderBcProdList();}catch(e){} renderCfReview();
 }
 function cfSave(){ save(KEY.conf,confirms); }
 function cfList(st){ return confirms.filter(c=>!st||c.statut===st); }
@@ -3741,6 +3753,7 @@ function renderCfReview(){
   document.getElementById('cf-rev-title').innerHTML=`${esc(c.extNum||'Commande')} <span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>`;
   const queue=cfList(cfFilter); const pos=queue.findIndex(x=>x.id===c.id);
   document.getElementById('cf-pos').textContent=(pos>=0?(pos+1):'–')+' / '+queue.length;
+  (c.lignes||[]).forEach(l=>{ if(l.ref && bcIsKnown(l.ref)){ const d=bcProdDes(l.ref); if(d) l.des=d; } }); // désignation = celle du système pour les produits connus
   const lignes=(c.lignes||[]).map((l,i)=>`<tr>
       <td><input data-cl="ref" data-i="${i}" value="${esc(l.ref||'')}" list="bc-prod-dl" style="width:100%;${CFINP}"><div class="cl-hint" data-hint="${i}" style="font-size:10px;margin-top:2px"></div></td>
       <td><input data-cl="des" data-i="${i}" value="${esc(l.des||'')}" style="width:100%;${CFINP}"></td>
