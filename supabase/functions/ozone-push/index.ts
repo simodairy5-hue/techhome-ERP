@@ -88,9 +88,9 @@ Deno.serve(async (req) => {
   // 0 = ramassage (Ozone vient récupérer) — PAS la gestion de stock Ozone, qui n'est pas activée
   // pour ce compte ; le stock est géré dans l'ERP. Le contenu part via parcel-nature.
   set("parcel-stock", o.stock != null ? String(o.stock) : "0");
-  set("parcel-open", "1");                  // 1 = ouvrir le colis
-  set("parcel-fragile", "0");
-  set("parcel-replace", o.echange ? "1" : "0");
+  set("parcel-open", o.open != null ? String(o.open) : "1");       // 1 = ouvrir, 2 = ne pas ouvrir
+  set("parcel-fragile", o.fragile != null ? String(o.fragile) : "0"); // 1 = fragile, 0 = non
+  set("parcel-replace", o.echange ? "1" : "0");                    // 1 = échange (remplace l'ancien)
   // products[] n'est utilisé qu'avec la gestion de stock Ozone (désactivée ici) → on ne l'envoie pas.
 
   let r: Response, txt: string;

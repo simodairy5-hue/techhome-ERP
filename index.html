@@ -3729,6 +3729,9 @@ function cfGrab(c){
   const nom=g('cr-nom'); if(nom!==undefined){ c.client.nom=nom; c.client.tel=g('cr-tel')||''; c.client.ville=g('cr-ville')||''; c.client.adresse=g('cr-adr')||''; c.client.note=g('cr-note')||''; }
   const on=g('cr-oznum'); if(on!==undefined) c.ozNum=on;
   const pr=g('cr-prix'); if(pr!==undefined) c.prix=(pr===''?'':(parseFloat(pr)||0));
+  { const op=document.getElementById('cr-open'); if(op) c.ozOpen=op.checked;
+    const fr=document.getElementById('cr-fragile'); if(fr) c.ozFragile=fr.checked;
+    const ec=document.getElementById('cr-echange'); if(ec) c.echange=ec.checked; }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>{ const i=+inp.dataset.i,f=inp.dataset.cl; if(!c.lignes[i])return; if(f==='qte')c.lignes[i].qte=parseInt(inp.value)||1; else c.lignes[i][f]=inp.value.trim(); });
   cfSave();
 }
@@ -3743,6 +3746,8 @@ function renderCfReview(){
       <td><input data-cl="des" data-i="${i}" value="${esc(l.des||'')}" style="width:100%;${CFINP}"></td>
       <td><input data-cl="qte" data-i="${i}" type="number" min="1" value="${l.qte||1}" style="width:60px;${CFINP}"></td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cldel="${i}">✕</button></td></tr>`).join('');
+  const ozOpenChk=(c.ozOpen!==false);
+  const isEch=(c.echange!=null)?c.echange:/échange|echange/i.test(c.client.note||'');
   let ozStatus='';
   if(c.ozSending) ozStatus='<div style="margin-top:8px;font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:7px 10px">⏳ Envoi du colis à Ozone…</div>';
   else if(c.ozSent) ozStatus='<div style="margin-top:8px;font-size:12px;color:#0b7a70;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:7px 10px">📦 Colis créé chez Ozone'+(c.ozTracking?(' — <b>'+esc(c.ozTracking)+'</b>'):'')+'</div>';
@@ -3761,6 +3766,11 @@ function renderCfReview(){
       <div class="field"><label>Adresse</label><input id="cr-adr" value="${esc(c.client.adresse||'')}"></div>
     </div>
     <div class="field"><label>Commentaire (note livreur)</label><input id="cr-note" value="${esc(c.client.note||'')}"></div>
+    <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center;margin:10px 0 2px;font-size:13px">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-open" ${ozOpenChk?'checked':''}> Ouvrir le colis</label>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-fragile" ${c.ozFragile?'checked':''}> Fragile</label>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-echange" ${isEch?'checked':''}> Échange <span style="color:var(--muted)">— mets « échange (ancien N°) » dans le commentaire</span></label>
+    </div>
     <div style="margin:12px 0 6px;font-weight:700;color:#334155">Produits</div>
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
@@ -3778,6 +3788,7 @@ function renderCfReview(){
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
+  ['cr-open','cr-fragile','cr-echange'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); }; });
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
   document.querySelectorAll('#cr-lines [data-cl="ref"]').forEach(inp=>{ const i=+inp.dataset.i;
     inp.oninput=()=>cfLineRefSync(i,false);
@@ -3892,7 +3903,9 @@ async function cfSendOzone(id,opts){
     ville:c.client.ville||'', adresse:c.client.adresse||'',
     note:c.client.note||'', prix:(+c.prix||0),
     nature:valid.map(l=>l.des||l.ref).filter(Boolean).join(', ').slice(0,120),
-    echange:(/échange|echange/i.test(c.client.note||''))||!!c.echange,
+    echange:(c.echange!=null)?!!c.echange:(/échange|echange/i.test(c.client.note||'')),
+    open:(c.ozOpen===false)?2:1,
+    fragile:c.ozFragile?1:0,
     products:valid.map(l=>({ref:stockKey(l.ref||l.des||''),qte:+l.qte||1}))
   };
   c.ozSending=true; c.ozError=''; cfSave(); if(cfCurrent===c.id) renderCfReview();
