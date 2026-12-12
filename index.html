@@ -4025,24 +4025,44 @@ function cfExport(){
   toast(done.length+' commande(s) exportée(s) — format provisoire (en attente du modèle Ozone)');
 }
 /* ----- Synchronisation Shopify (lit les commandes reçues par le serveur) ----- */
+/* badges Shopify → statut CRM (null = ne change rien) */
+function cfMapShopifyStatus(o){
+  if(!o) return null;
+  if(o.cancelled) return 'annule';
+  const tags=String(o.tags||'').toLowerCase();
+  if(/annul/.test(tags)) return 'annule';
+  if(/rappel/.test(tags)) return 'rappel';
+  if(/confirm/.test(tags)) return 'confirme';
+  return null;
+}
 async function cfSyncShopify(silent){
   if(!supa){ if(!silent) toast('Hors ligne — synchro impossible',true); return; }
   try{
     const {data,error}=await supa.from('shopify_inbox').select('order_id,order_number,payload').eq('imported',false).order('received_at',{ascending:true});
     if(error) throw error;
-    let added=0; const ids=[];
+    let added=0, updated=0; const ids=[];
     (data||[]).forEach(r=>{ ids.push(r.order_id); const o=r.payload; if(!o) return;
       const ext=o.extNum||r.order_number||'';
-      if(ext && confirms.some(c=>c.source==='shopify'&&c.extNum===ext)) return;   // déjà présente
+      const existing= ext? confirms.find(c=>c.source==='shopify'&&c.extNum===ext) : null;
+      const mapped=cfMapShopifyStatus(o);
+      if(existing){
+        let changed=false;
+        // commentaire (note Shopify) — synchro entrante
+        if(o.client && o.client.note!=null && o.client.note!==((existing.client&&existing.client.note)||'')){ existing.client=existing.client||{}; existing.client.note=o.client.note; changed=true; }
+        // statut depuis les badges — sauf si déjà envoyée à Ozone ou dans un bon (déjà traitée côté PC)
+        if(mapped && !existing.ozSent && !existing.bonId && existing.statut!==mapped){ existing.statut=mapped; existing.statutMotif=''; changed=true; }
+        if(changed) updated++;
+        return;
+      }
       confirms.unshift({id:uid(),source:'shopify',extNum:ext,date:o.date||todayISO(),
         client:o.client||{nom:'',tel:'',ville:'',adresse:'',note:''},lignes:o.lignes||[],
         prix:(o.total!=null&&o.total!=='')?o.total:'', ozNum:'',
-        statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
+        statut:mapped||'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
       added++;
     });
     if(ids.length) await supa.from('shopify_inbox').update({imported:true}).in('order_id',ids);
-    if(added){ cfSave(); renderConfirm(); }
-    if(!silent) toast(added?(added+' nouvelle(s) commande(s) Shopify ✓'):'Aucune nouvelle commande');
+    if(added||updated){ cfSave(); renderConfirm(); try{renderHistorique();}catch(e){} }
+    if(!silent) toast((added||updated)?([added?added+' nouvelle(s)':'',updated?updated+' mise(s) à jour':''].filter(Boolean).join(' · ')+' ✓'):'Aucune nouveauté');
   }catch(e){ if(!silent) toast('Synchro impossible',true); }
 }
 /* ----- câblage boutons Confirmation ----- */

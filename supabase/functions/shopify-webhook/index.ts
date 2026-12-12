@@ -1,5 +1,6 @@
-// TECH HOME ERP — Fonction serveur : reçoit les nouvelles commandes Shopify
-// Shopify (webhook "Order creation") → cette fonction → table shopify_inbox → l'ERP
+// TECH HOME ERP — Fonction serveur : reçoit les commandes Shopify (création ET modification)
+// Shopify (webhooks "Order creation" + "Order update") → cette fonction → table shopify_inbox → l'ERP
+// Les modifications (tags/badges, note, annulation) remontent dans le CRM via l'onglet Confirmation.
 //
 // Secret à définir dans Supabase (Edge Functions → Secrets) :
 //   SHOPIFY_WEBHOOK_SECRET  = le secret de signature affiché sur la page Webhooks de Shopify
@@ -49,6 +50,10 @@ function normalize(o: any) {
     date: String(o.created_at || "").slice(0, 10),
     client: { nom, tel: digits(tel), ville: ship.city || "", adresse, note: o.note || "" },
     lignes,
+    tags: o.tags || "",                                   // badges Shopify (→ statut CRM)
+    cancelled: !!o.cancelled_at,                          // commande annulée dans Shopify
+    fulfillment_status: o.fulfillment_status || "",       // null / "fulfilled"
+    total: (o.total_price != null ? o.total_price : (o.current_total_price != null ? o.current_total_price : "")),
   };
 }
 
