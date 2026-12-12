@@ -638,9 +638,6 @@
           <div class="divider"></div>
           <div class="field"><label>Prochain numéro de bon</label><input id="s-next" type="number" min="1" value="1"></div>
           <div class="hint">Le numéro proposé à chaque nouveau bon. Il s'incrémente automatiquement après l'enregistrement.</div>
-          <div class="divider"></div>
-          <div class="field"><label>Prochain N° commande Ozone (Code suivi)</label><input id="s-oznext" type="text" placeholder="26n221"></div>
-          <div class="hint">Le numéro proposé à chaque confirmation. Il s'incrémente tout seul après chaque envoi à Ozone (ex. 26n221 → 26n222).</div>
           <div class="btn-bar" style="margin-top:18px">
             <button class="btn btn-primary" id="s-save">Enregistrer les paramètres</button>
           </div>
@@ -2071,7 +2068,6 @@ function fillSettings(){
   document.getElementById('s-rc').value=settings.rc||'';
   document.getElementById('s-pat').value=settings.pat||'';
   document.getElementById('s-next').value=settings.next||1;
-  { const el=document.getElementById('s-oznext'); if(el) el.value=settings.ozNext||''; }
   document.getElementById('s-cli-nom').value=(settings.defaultClient&&settings.defaultClient.nom)||'';
   document.getElementById('s-cli-code').value=(settings.defaultClient&&settings.defaultClient.code)||'';
   document.getElementById('s-cli-ville').value=(settings.defaultClient&&settings.defaultClient.ville)||'';
@@ -2097,7 +2093,6 @@ document.getElementById('s-save').addEventListener('click',()=>{
   settings.rc=document.getElementById('s-rc').value.trim();
   settings.pat=document.getElementById('s-pat').value.trim();
   settings.next=parseInt(document.getElementById('s-next').value)||1;
-  { const el=document.getElementById('s-oznext'); if(el) settings.ozNext=el.value.trim(); }
   settings.defaultClient={
     nom:document.getElementById('s-cli-nom').value.trim(),
     code:document.getElementById('s-cli-code').value.trim(),
