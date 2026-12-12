@@ -85,13 +85,13 @@ Deno.serve(async (req) => {
   if (o.declaredValue) set("parcel-declared-value", o.declaredValue);
   else if (!prix || prix === 0 || prix > 5000) set("parcel-declared-value", 50);
   set("parcel-nature", o.nature);
-  set("parcel-stock", "1");                 // 1 = déstocké depuis le stock
+  // 0 = ramassage (Ozone vient récupérer) — PAS la gestion de stock Ozone, qui n'est pas activée
+  // pour ce compte ; le stock est géré dans l'ERP. Le contenu part via parcel-nature.
+  set("parcel-stock", o.stock != null ? String(o.stock) : "0");
   set("parcel-open", "1");                  // 1 = ouvrir le colis
   set("parcel-fragile", "0");
   set("parcel-replace", o.echange ? "1" : "0");
-  if (Array.isArray(o.products) && o.products.length) {
-    set("products", JSON.stringify(o.products.map((p: any) => ({ ref: p.ref, qnty: p.qte || p.qnty || 1 }))));
-  }
+  // products[] n'est utilisé qu'avec la gestion de stock Ozone (désactivée ici) → on ne l'envoie pas.
 
   let r: Response, txt: string;
   try {
@@ -103,24 +103,24 @@ Deno.serve(async (req) => {
   console.log("OZONE add-parcel status", r.status, "body:", txt.slice(0, 1500));
   let data: any; try { data = JSON.parse(txt); } catch { data = { raw: txt }; }
 
-  // cherche un numéro de suivi dans les formes de réponse possibles (direct ou imbriqué)
+  // cherche un numéro de suivi n'importe où dans la réponse (ex. imbriqué sous ADD-PARCEL)
   const dig = (d: any): string => {
     if (!d || typeof d !== "object") return "";
     const direct = d["TRACKING-NUMBER"] || d["tracking-number"] || d["TRACKINGNUMBER"] || d.tracking || "";
     if (direct) return String(direct);
-    for (const k of ["RESULT", "result", "DATA", "data", "PARCEL", "parcel", "RESPONSE", "response"]) {
-      if (d[k] && typeof d[k] === "object") { const t = dig(d[k]); if (t) return t; }
-    }
+    for (const k of Object.keys(d)) { const v = d[k]; if (v && typeof v === "object") { const t = dig(v); if (t) return t; } }
     return "";
   };
   const tracking = dig(data);
-  const msg = (data && (data.MESSAGE || data.message || data.ERROR || data.error ||
-    (data.RESULT && (data.RESULT.MESSAGE || data.RESULT.message || data.RESULT.ERROR)))) || "";
+  // nœud de résultat d'Ozone : {"ADD-PARCEL":{"RESULT":"SUCCESS|ERROR","MESSAGE":"...","TRACKING-NUMBER":"..."}}
+  const ap = (data && (data["ADD-PARCEL"] || data["add-parcel"])) || data;
+  const apResult = String((ap && (ap.RESULT ?? ap.result)) ?? "").toUpperCase();
+  const apMsg = (ap && (ap.MESSAGE ?? ap.message)) || "";
 
-  // succès UNIQUEMENT si Ozone renvoie un vrai numéro de suivi ; sinon on remonte la réponse brute
-  if (!r.ok || !tracking) {
+  // succès UNIQUEMENT si Ozone ne renvoie pas ERROR et fournit un numéro de suivi ; sinon réponse brute
+  if (!r.ok || apResult === "ERROR" || !tracking) {
     return json({ error: "ozone_refus", status: r.status,
-      message: msg || "Ozone n'a pas renvoyé de numéro de suivi — colis probablement non créé.",
+      message: apMsg || "Ozone n'a pas renvoyé de numéro de suivi — colis probablement non créé.",
       data }, 502);
   }
   return json({ ok: true, tracking, cityId: cid, data });
