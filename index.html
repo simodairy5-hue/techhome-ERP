@@ -4025,15 +4025,12 @@ function cfExport(){
   toast(done.length+' commande(s) exportée(s) — format provisoire (en attente du modèle Ozone)');
 }
 /* ----- Synchronisation Shopify (lit les commandes reçues par le serveur) ----- */
-/* badges Shopify → statut CRM (null = ne change rien) */
+/* statut natif Shopify → statut CRM (null = ne change rien) */
 function cfMapShopifyStatus(o){
   if(!o) return null;
-  if(o.cancelled) return 'annule';
-  const tags=String(o.tags||'').toLowerCase();
-  if(/annul/.test(tags)) return 'annule';
-  if(/rappel/.test(tags)) return 'rappel';
-  if(/confirm/.test(tags)) return 'confirme';
-  return null;
+  if(o.cancelled) return 'annule';                                  // Annulée
+  if(String(o.fulfillment_status||'').toLowerCase()==='fulfilled') return 'confirme'; // Traitée → Confirmée
+  return null;                                                      // ouverte/non traitée → pas de changement forcé
 }
 async function cfSyncShopify(silent){
   if(!supa){ if(!silent) toast('Hors ligne — synchro impossible',true); return; }
