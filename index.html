@@ -357,7 +357,8 @@
           <button class="btn btn-primary btn-sm" id="cf-sync" title="Récupérer les nouvelles commandes Shopify">🔄 Synchroniser Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-import">📥 Importer CSV Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-add">➕ Commande manuelle / WhatsApp</button>
-          <button class="btn btn-primary btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone">⬇ Export Ozone</button>
+          <button class="btn btn-primary btn-sm" id="cf-sendoz" title="Envoyer toutes les commandes confirmées (pas encore envoyées) à Ozone">📦 Envoyer à Ozone</button>
+          <button class="btn btn-ghost btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone (CSV)">⬇ Export CSV</button>
         </span>
       </div>
       <div style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap" id="cf-filters"></div>
@@ -3788,7 +3789,7 @@ function renderCfReview(){
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
-      <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé → envoyer à Ozone</button>
+      <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé</button>
       <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#1d4ed8;border-color:#1d4ed8">⏳ Pas de réponse / à rappeler</button>
       <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
       ${c.statut!=='attente'?'<button class="btn btn-ghost btn-sm" id="cr-reopen" style="color:#475569">↩ Remettre en attente</button>':''}
@@ -3851,9 +3852,19 @@ function cfConfirm(id){
   // Confirmer = statut confirmé + envoi du colis à Ozone. PAS de bon ni de décompte ici :
   // le bon groupé + le décompte du stock se font d'un coup à la validation du « Bon du jour » (onglet Bons).
   c.statut='confirme'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
-  try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||'')+' (colis → Ozone)');}catch(e){}
-  toast('Confirmée ✓ · envoi du colis à Ozone…'); renderConfirm(); try{renderHistorique();}catch(e){}
-  cfSendOzone(c.id,{fromConfirm:true});
+  try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||''));}catch(e){}
+  toast('Confirmée ✓ (à envoyer à Ozone)'); renderConfirm(); try{renderHistorique();}catch(e){}
+}
+/* envoi groupé : toutes les confirmées pas encore envoyées à Ozone */
+async function cfSendAllOzone(){
+  if(!supa){ toast('Hors ligne — envoi impossible',true); return; }
+  const list=confirms.filter(c=>c.statut==='confirme' && !c.ozSent);
+  if(!list.length){ toast('Aucune commande confirmée à envoyer (toutes déjà envoyées)'); return; }
+  if(!confirm('Envoyer '+list.length+' commande(s) confirmée(s) à Ozone ?')) return;
+  let ok=0, fail=0;
+  for(const c of list){ await cfSendOzone(c.id,{batch:true}); if(c.ozSent) ok++; else fail++; }
+  cfSave(); renderConfirm(); try{renderHistorique();}catch(e){}
+  toast(ok+' envoyée(s) à Ozone'+(fail?(' · '+fail+' en erreur (voir ⚠)'):'')+' ✓', fail>0);
 }
 /* ---- Bon du jour : regroupe les commandes confirmées pas encore mises dans un bon ---- */
 function cfPendingConfirmed(){ return confirms.filter(c=>c.statut==='confirme' && !c.bonId); }
@@ -3916,8 +3927,8 @@ async function cfSendOzone(id,opts){
   if(!supa){ toast('Hors ligne — envoi Ozone impossible',true); return; }
   if(cfCurrent===c.id){ cfGrab(c); }
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
-  if(!valid.length){ toast('Aucun produit à envoyer',true); return; }
-  if(!(c.client.ville||'').trim()){ toast('Renseigne la ville avant d\'envoyer à Ozone',true); return; }
+  if(!valid.length){ if(opts.batch){ c.ozError='Aucun produit'; cfSave(); } else toast('Aucun produit à envoyer',true); return; }
+  if(!(c.client.ville||'').trim()){ if(opts.batch){ c.ozError='Ville manquante'; cfSave(); } else toast('Renseigne la ville avant d\'envoyer à Ozone',true); return; }
   const body={
     trackingNumber:(c.ozNum||'').trim(),
     nom:c.client.nom||'', tel:ozPhone(c.client.tel)||c.client.tel||'',
@@ -3938,18 +3949,18 @@ async function cfSendOzone(id,opts){
     if(payload&&payload.ok){
       c.ozSent=true; c.ozTracking=payload.tracking||c.ozNum||''; c.ozError='';
       cfSave(); try{logAudit('creation','Colis Ozone créé '+(c.ozTracking||'')+' · '+(c.client.nom||''));}catch(e){}
-      toast('📦 Colis créé chez Ozone ✓'+(payload.tracking?(' — '+payload.tracking):''));
+      if(!opts.batch) toast('📦 Colis créé chez Ozone ✓'+(payload.tracking?(' — '+payload.tracking):''));
     }else{
       const msg=(payload&&(payload.message||payload.error))||(error&&error.message)||'Réponse Ozone inattendue';
       const raw=(payload&&payload.data)?(' · réponse Ozone : '+JSON.stringify(payload.data).slice(0,400)):'';
       c.ozSent=false; c.ozError=msg+raw; cfSave();
-      toast('Ozone : '+msg,true);
+      if(!opts.batch) toast('Ozone : '+msg,true);
     }
   }catch(e){
     c.ozSending=false; c.ozSent=false; c.ozError=String((e&&e.message)||e); cfSave();
-    toast('Envoi Ozone échoué',true);
+    if(!opts.batch) toast('Envoi Ozone échoué',true);
   }
-  renderConfirm();
+  if(!opts.batch) renderConfirm();
 }
 function cfToGarantie(id){
   const c=cfFind(id); if(!c)return; cfGrab(c);
@@ -4040,6 +4051,7 @@ try{
   document.getElementById('cf-import').onclick=()=>document.getElementById('cf-csv').click();
   document.getElementById('cf-csv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{importShopifyCSV(String(rd.result));}catch(err){toast('Erreur lecture CSV',true);} e.target.value=''; }; rd.readAsText(f,'utf-8'); };
   document.getElementById('cf-export').onclick=cfExport;
+  { const e=document.getElementById('cf-sendoz'); if(e) e.onclick=cfSendAllOzone; }
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
   document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; document.getElementById('cf-modal').classList.add('show'); };
