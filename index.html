@@ -3796,9 +3796,10 @@ function renderCfReview(){
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
-      <button class="btn btn-sm" id="cr-traite" style="background:#0b7a70;color:#fff;border:none">✓ Traité</button>
-      <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
-      ${c.statut!=='attente'?'<button class="btn btn-ghost btn-sm" id="cr-reopen" style="color:#475569">↩ Remettre en cours</button>':''}
+      <span style="font-size:12px;color:var(--muted);align-self:center">Statut :</span>
+      <button class="btn btn-sm" id="cr-st-attente" style="${c.statut==='attente'?'background:#1d4ed8;color:#fff;border:none':'background:#fff;color:#1d4ed8;border:1px solid #1d4ed8'}">● En cours</button>
+      <button class="btn btn-sm" id="cr-st-traite" style="${c.statut==='traite'?'background:#0b7a70;color:#fff;border:none':'background:#fff;color:#0b7a70;border:1px solid #0b7a70'}">✓ Traité</button>
+      <button class="btn btn-sm" id="cr-st-annule" style="${c.statut==='annule'?'background:#b91c1c;color:#fff;border:none':'background:#fff;color:#b91c1c;border:1px solid #b91c1c'}">✕ Annulé</button>
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
     ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
@@ -3823,10 +3824,10 @@ function renderCfReview(){
   (c.lignes||[]).forEach((l,i)=>cfLineRefSync(i,false));
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
-  document.getElementById('cr-traite').onclick=()=>cfMarkTraite(c.id);
+  document.getElementById('cr-st-attente').onclick=()=>cfReopen(c.id);
+  document.getElementById('cr-st-traite').onclick=()=>cfMarkTraite(c.id);
+  document.getElementById('cr-st-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
-  document.getElementById('cr-annule').onclick=()=>cfSetStatut(c.id,'annule');
-  { const rb=document.getElementById('cr-reopen'); if(rb) rb.onclick=()=>cfReopen(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
 function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Statut mis à jour'); renderConfirm(); }
@@ -3837,11 +3838,12 @@ function cfRappelComment(id){ const c=cfFind(id); if(!c) return; cfGrab(c);
 }
 function cfReopen(id){
   const c=cfFind(id); if(!c)return;
+  if(c.statut==='attente' && !c.ozSent){ return; } // déjà en cours
   if(c.bonId){ toast('Déjà dans le bon du jour — retire-la du bon d\'abord',true); return; }
-  if(c.ozSent){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nLe remettre en attente ne le supprime PAS chez Ozone — pense à le supprimer là-bas.\n\nContinuer ?')) return; }
+  if(c.ozSent){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nLa remettre « En cours » ne le supprime PAS chez Ozone — pense à le supprimer là-bas.\n\nContinuer ?')) return; }
   c.statut='attente'; c.statutMotif=''; c.ozSent=false; c.ozError=''; cfSave();
-  try{logAudit('modification','Commande remise en attente '+(c.extNum||c.client.nom||''));}catch(e){}
-  toast('Commande remise en attente'); renderConfirm();
+  try{logAudit('modification','Commande remise en cours '+(c.extNum||c.client.nom||''));}catch(e){}
+  toast('Commande remise en cours'); renderConfirm();
 }
 /* incrémente un code type « 26n221 » → « 26n222 » (dernier groupe de chiffres) */
 function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!m) return code; return m[1]+String(parseInt(m[2],10)+1).padStart(m[2].length,'0')+m[3]; }
