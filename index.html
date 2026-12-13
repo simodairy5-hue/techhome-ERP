@@ -3624,7 +3624,7 @@ document.getElementById('mv-print').addEventListener('click',()=>{
 /* ============================================================
    CONFIRMATION DES COMMANDES (import Shopify / WhatsApp → revue → bon + stock)
 ============================================================ */
-const CF_STATUTS={attente:{label:'En cours',color:'#1d4ed8',bg:'#eff6ff'},traite:{label:'Traité',color:'#0b7a70',bg:'#ecfdf5'},annule:{label:'Annulé',color:'#b91c1c',bg:'#fef2f2'}};
+const CF_STATUTS={attente:{label:'Nouvelle',color:'#b45309',bg:'#fffbeb'},encours:{label:'En cours',color:'#1d4ed8',bg:'#eff6ff'},traite:{label:'Traité',color:'#0b7a70',bg:'#ecfdf5'},annule:{label:'Annulé',color:'#b91c1c',bg:'#fef2f2'}};
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
 let cfFilter='attente', cfCurrent=null, cfSel=new Set();
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
@@ -3705,13 +3705,13 @@ function cfFind(id){ return confirms.find(c=>c.id===id); }
 
 function renderConfirm(){
   const tb=document.querySelector('#cf-table tbody'); if(!tb) return;
-  // migration anciens statuts → nouveaux (En cours / Traité / Annulé)
-  { let mig=false; confirms.forEach(c=>{ if(c.statut==='confirme'||c.statut==='rappel'){ c.statut=c.ozSent?'traite':'attente'; mig=true; } }); if(mig) cfSave(); }
-  const counts={attente:0,traite:0,annule:0};
+  // migration anciens statuts → nouveaux (Nouvelle / En cours / Traité / Annulé)
+  { let mig=false; confirms.forEach(c=>{ if(c.statut==='confirme'){ c.statut=c.ozSent?'traite':'encours'; mig=true; } else if(c.statut==='rappel'){ c.statut='attente'; mig=true; } }); if(mig) cfSave(); }
+  const counts={attente:0,encours:0,traite:0,annule:0};
   confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; });
   document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
   const fdiv=document.getElementById('cf-filters');
-  const chips=[['attente','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
+  const chips=[['attente','Nouvelle'],['encours','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
   fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; return `<button class="btn btn-sm ${on?'btn-dark':'btn-ghost'}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
   fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; renderConfirm(); });
   const rows=cfList(cfFilter);
@@ -3796,8 +3796,8 @@ function renderCfReview(){
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
-      <span style="font-size:12px;color:var(--muted);align-self:center">Statut :</span>
-      <button class="btn btn-sm" id="cr-st-attente" style="${c.statut==='attente'?'background:#1d4ed8;color:#fff;border:none':'background:#fff;color:#1d4ed8;border:1px solid #1d4ed8'}">● En cours</button>
+      <span style="font-size:12px;color:var(--muted);align-self:center">Marquer :</span>
+      <button class="btn btn-sm" id="cr-st-encours" style="${c.statut==='encours'?'background:#1d4ed8;color:#fff;border:none':'background:#fff;color:#1d4ed8;border:1px solid #1d4ed8'}">● En cours</button>
       <button class="btn btn-sm" id="cr-st-traite" style="${c.statut==='traite'?'background:#0b7a70;color:#fff;border:none':'background:#fff;color:#0b7a70;border:1px solid #0b7a70'}">✓ Traité</button>
       <button class="btn btn-sm" id="cr-st-annule" style="${c.statut==='annule'?'background:#b91c1c;color:#fff;border:none':'background:#fff;color:#b91c1c;border:1px solid #b91c1c'}">✕ Annulé</button>
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
@@ -3824,13 +3824,19 @@ function renderCfReview(){
   (c.lignes||[]).forEach((l,i)=>cfLineRefSync(i,false));
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
-  document.getElementById('cr-st-attente').onclick=()=>cfReopen(c.id);
+  document.getElementById('cr-st-encours').onclick=()=>cfSetStatut(c.id,'encours');
   document.getElementById('cr-st-traite').onclick=()=>cfMarkTraite(c.id);
   document.getElementById('cr-st-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
-function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Statut mis à jour'); renderConfirm(); }
+function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
+  if(c.ozSent && st!=='traite'){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nChanger le statut ne le supprime PAS chez Ozone — pense à le gérer là-bas.\n\nContinuer ?')) return; }
+  let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
+  c.statut=st; c.statutMotif=motif; cfSave();
+  try{logAudit('modification','Statut → '+((CF_STATUTS[st]||{}).label||st)+' · '+(c.extNum||c.client.nom||''));}catch(e){}
+  toast('Statut : '+((CF_STATUTS[st]||{}).label||st)); renderConfirm();
+}
 function cfRappelComment(id){ const c=cfFind(id); if(!c) return; cfGrab(c);
   const n=(c.client.note||'').trim();
   if(!/rappel/i.test(n)) c.client.note=(n?n+' · ':'')+'à rappeler';
@@ -3870,7 +3876,7 @@ async function cfSendAllOzone(){
   toast(ok+' envoyée(s) à Ozone'+(fail?(' · '+fail+' en erreur (voir ⚠)'):'')+' ✓', fail>0);
 }
 /* ---- Bon du jour : regroupe les commandes confirmées pas encore mises dans un bon ---- */
-function cfPendingConfirmed(){ return confirms.filter(c=>c.ozSent && !c.bonId); }
+function cfPendingConfirmed(){ return confirms.filter(c=>c.ozSent && !c.bonId && c.statut!=='annule'); }
 function renderBonDuJour(){
   const panel=document.getElementById('bdj-panel'); if(!panel) return;
   const list=cfPendingConfirmed();
