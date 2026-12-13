@@ -358,6 +358,7 @@
           <button class="btn btn-ghost btn-sm" id="cf-import">📥 Importer CSV Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-add">➕ Commande manuelle / WhatsApp</button>
           <button class="btn btn-primary btn-sm" id="cf-sendoz" title="Envoyer toutes les commandes confirmées (pas encore envoyées) à Ozone">📦 Envoyer à Ozone</button>
+          <button class="btn btn-ghost btn-sm" id="cf-testshop" title="Tester la connexion Shopify (token)">🔌 Test Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone (CSV)">⬇ Export CSV</button>
         </span>
       </div>
@@ -4039,6 +4040,17 @@ function cfExport(){
   toast(done.length+' commande(s) exportée(s) — format provisoire (en attente du modèle Ozone)');
 }
 /* ----- Synchronisation Shopify (lit les commandes reçues par le serveur) ----- */
+/* test de la connexion Shopify (fonction shopify-push, action ping) */
+async function cfShopifyPing(){
+  if(!supa){ toast('Hors ligne',true); return; }
+  toast('Test Shopify…');
+  try{
+    const {data,error}=await supa.functions.invoke('shopify-push',{body:{action:'ping'}});
+    let payload=data; if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
+    if(payload&&payload.ok){ toast('✅ Shopify connecté : '+(payload.shop||'OK')); }
+    else { const m=(payload&&(payload.message||payload.error))||(error&&error.message)||'erreur inconnue'; try{alert('Test Shopify — échec :\n\n'+m);}catch(e){} toast('Shopify : '+m,true); }
+  }catch(e){ toast('Test Shopify échoué : '+String((e&&e.message)||e),true); }
+}
 /* statut natif Shopify → statut CRM (null = ne change rien) */
 function cfMapShopifyStatus(o){
   if(!o) return null;
@@ -4083,6 +4095,7 @@ try{
   document.getElementById('cf-csv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{importShopifyCSV(String(rd.result));}catch(err){toast('Erreur lecture CSV',true);} e.target.value=''; }; rd.readAsText(f,'utf-8'); };
   document.getElementById('cf-export').onclick=cfExport;
   { const e=document.getElementById('cf-sendoz'); if(e) e.onclick=cfSendAllOzone; }
+  { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
   document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; document.getElementById('cf-modal').classList.add('show'); };
