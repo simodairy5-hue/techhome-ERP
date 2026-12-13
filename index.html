@@ -3806,7 +3806,7 @@ function renderCfReview(){
     ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
-  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); renderConfirm(); }; });
+  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); }; });
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
   ['cr-open','cr-fragile'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); }; });
@@ -3836,6 +3836,7 @@ function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
   let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
   c.statut=st; c.statutMotif=motif; cfSave();
   try{logAudit('modification','Statut → '+((CF_STATUTS[st]||{}).label||st)+' · '+(c.extNum||c.client.nom||''));}catch(e){}
+  cfPushShopify(c, st==='annule'?{status:'annule', note:c.client.note||''}:{note:c.client.note||''}); // → Shopify
   toast('Statut : '+((CF_STATUTS[st]||{}).label||st)); renderConfirm();
 }
 function cfRappelComment(id){ const c=cfFind(id); if(!c) return; cfGrab(c);
@@ -3861,7 +3862,7 @@ function cfMarkTraite(id){
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
   c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
   try{logAudit('modification','Commande marquée Traité '+(c.extNum||c.client.nom||''));}catch(e){}
-  // ② : marquera aussi la commande « Traitée » dans Shopify quand le token sera branché
+  cfPushShopify(c,{status:'traite', note:c.client.note||''}); // → Shopify : Traitée + note
   toast('Marquée Traité ✓ — à envoyer à Ozone depuis l\'onglet Traité'); renderConfirm(); try{renderHistorique();}catch(e){}
 }
 /* envoi groupé à Ozone : les commandes « Traité » pas encore envoyées (sélection, sinon toutes) */
@@ -4050,6 +4051,19 @@ async function cfShopifyPing(){
     if(payload&&payload.ok){ toast('✅ Shopify connecté : '+(payload.shop||'OK')); }
     else { const m=(payload&&(payload.message||payload.error))||(error&&error.message)||'erreur inconnue'; try{alert('Test Shopify — échec :\n\n'+m);}catch(e){} toast('Shopify : '+m,true); }
   }catch(e){ toast('Test Shopify échoué : '+String((e&&e.message)||e),true); }
+}
+/* CRM → Shopify : pousse un statut / commentaire sur la commande Shopify (fire-and-forget) */
+async function cfPushShopify(c, opts){
+  opts=opts||{};
+  if(!supa || !c || c.source!=='shopify' || !c.extNum) return; // uniquement commandes Shopify
+  const body={ action:'set', order:c.extNum };
+  if(opts.status) body.status=opts.status;
+  if(opts.note!=null) body.note=opts.note;
+  try{
+    const {data,error}=await supa.functions.invoke('shopify-push',{body});
+    let payload=data; if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
+    if(!(payload&&payload.ok)){ const m=(payload&&(payload.message||payload.error))||(error&&error.message)||'erreur'; toast('Shopify : '+m,true); }
+  }catch(e){ toast('Mise à jour Shopify échouée',true); }
 }
 /* statut natif Shopify → statut CRM (null = ne change rien) */
 function cfMapShopifyStatus(o){
