@@ -380,7 +380,7 @@
       <div class="panel-h">Toutes les commandes <span class="pill" id="cf-all-count"></span></div>
       <div style="overflow:auto">
         <table class="data" id="cf-table">
-          <thead><tr><th>Source</th><th>N°</th><th>Client</th><th>Ville</th><th>Produits</th><th>Statut</th><th></th></tr></thead>
+          <thead><tr><th style="width:30px"><input type="checkbox" id="cf-selall" title="Tout sélectionner (Traité à envoyer)"></th><th>Source</th><th>N°</th><th>Client</th><th>Ville</th><th>Produits</th><th>Statut</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -3626,7 +3626,7 @@ document.getElementById('mv-print').addEventListener('click',()=>{
 ============================================================ */
 const CF_STATUTS={attente:{label:'En cours',color:'#1d4ed8',bg:'#eff6ff'},traite:{label:'Traité',color:'#0b7a70',bg:'#ecfdf5'},annule:{label:'Annulé',color:'#b91c1c',bg:'#fef2f2'}};
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
-let cfFilter='attente', cfCurrent=null;
+let cfFilter='attente', cfCurrent=null, cfSel=new Set();
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
 let ozCities=[];
 function ozNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
@@ -3722,16 +3722,21 @@ function renderConfirm(){
     const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
     const prod=(c.lignes||[]).map(l=>`${l.qte}× ${esc(l.des||l.ref||'?')}`).join(', ');
     const src={shopify:'🛒 Shopify',whatsapp:'💬 WhatsApp',manuel:'✍ Manuel'}[c.source]||esc(c.source||'');
+    const sendable=(c.statut==='traite' && !c.ozSent);
+    const cbox=sendable?`<input type="checkbox" data-cfsel="${c.id}" ${cfSel.has(c.id)?'checked':''}>`:'';
     return `<tr data-cfrow="${c.id}" style="cursor:pointer">
+      <td class="tcenter">${cbox}</td>
       <td style="white-space:nowrap;font-size:12px">${src}</td>
       <td style="font-weight:600">${esc(c.extNum||'—')}${c.ozNum?'<div style="font-size:11px;color:#0b7a70">'+esc(c.ozNum)+'</div>':''}</td>
       <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
       <td>${esc(c.client.ville||'—')}</td>
       <td style="font-size:12px">${esc(prod)||'—'}</td>
-      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?' <span class="cmd-badge" style="background:#eef2ff;color:#0b7a70">📦</span>':(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}</td>
+      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?' <span class="cmd-badge" style="background:#eef2ff;color:#0b7a70">📦 envoyé</span>':(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}</td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cfopen="${c.id}">Revoir</button></td>
     </tr>`;
   }).join('');
+  tb.querySelectorAll('[data-cfsel]').forEach(cb=>cb.onclick=(e)=>{ e.stopPropagation(); if(cb.checked) cfSel.add(cb.dataset.cfsel); else cfSel.delete(cb.dataset.cfsel); });
+  { const sa=document.getElementById('cf-selall'); if(sa) sa.onclick=()=>{ const send=confirms.filter(c=>c.statut==='traite'&&!c.ozSent); if(sa.checked) send.forEach(c=>cfSel.add(c.id)); else send.forEach(c=>cfSel.delete(c.id)); renderConfirm(); }; }
   tb.querySelectorAll('[data-cfopen]').forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); cfOpen(b.dataset.cfopen); });
   tb.querySelectorAll('[data-cfrow]').forEach(r=>r.onclick=()=>cfOpen(r.dataset.cfrow));
   if(cfCurrent && cfFind(cfCurrent)) renderCfReview(); else { cfCurrent=null; document.getElementById('cf-review').style.display='none'; }
@@ -3791,7 +3796,7 @@ function renderCfReview(){
     <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
-      <button class="btn btn-sm" id="cr-ozone" style="background:#0b7a70;color:#fff;border:none">✓ Traité → envoyer à Ozone</button>
+      <button class="btn btn-sm" id="cr-traite" style="background:#0b7a70;color:#fff;border:none">✓ Traité</button>
       <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
       ${c.statut!=='attente'?'<button class="btn btn-ghost btn-sm" id="cr-reopen" style="color:#475569">↩ Remettre en cours</button>':''}
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
@@ -3818,7 +3823,7 @@ function renderCfReview(){
   (c.lignes||[]).forEach((l,i)=>cfLineRefSync(i,false));
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
-  document.getElementById('cr-ozone').onclick=()=>cfSendOzone(c.id);
+  document.getElementById('cr-traite').onclick=()=>cfMarkTraite(c.id);
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
   document.getElementById('cr-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rb=document.getElementById('cr-reopen'); if(rb) rb.onclick=()=>cfReopen(c.id); }
@@ -3840,32 +3845,25 @@ function cfReopen(id){
 }
 /* incrémente un code type « 26n221 » → « 26n222 » (dernier groupe de chiffres) */
 function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!m) return code; return m[1]+String(parseInt(m[2],10)+1).padStart(m[2].length,'0')+m[3]; }
-function cfConfirm(id){
-  const c=cfFind(id); if(!c)return; cfGrab(c);
+/* marque Traité (statut uniquement) — l'envoi à Ozone se fait depuis l'onglet Traité */
+function cfMarkTraite(id){
+  const c=cfFind(id); if(!c) return; cfGrab(c);
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
-  if(!(c.client.ville||'').trim()){ toast('Renseigne la ville avant de confirmer',true); return; }
-  const vmatch=ozCityMatch((c.client.ville||'').trim());
-  if(vmatch===false){ toast('Ville inconnue chez Ozone — corrige-la via la liste déroulante',true); return; }
-  if(typeof vmatch==='string') c.client.ville=vmatch; // aligne sur l'orthographe officielle Ozone
-  { const np=ozPhone(c.client.tel); if(np) c.client.tel=np; } // format tél local Ozone
-  // N° commande Ozone (Code suivi) : on prend ce qui est saisi, sinon le prochain du compteur ; puis on avance le compteur
-  const ozNum=(c.ozNum||settings.ozNext||'').trim(); c.ozNum=ozNum;
-  if(ozNum){ settings.ozNext=ozIncr(ozNum); try{save(KEY.set,settings);}catch(e){} }
-  // Confirmer = statut confirmé + envoi du colis à Ozone. PAS de bon ni de décompte ici :
-  // le bon groupé + le décompte du stock se font d'un coup à la validation du « Bon du jour » (onglet Bons).
-  c.statut='confirme'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
-  try{logAudit('creation','Commande confirmée '+(c.extNum||c.client.nom||''));}catch(e){}
-  toast('Confirmée ✓ (à envoyer à Ozone)'); renderConfirm(); try{renderHistorique();}catch(e){}
+  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
+  try{logAudit('modification','Commande marquée Traité '+(c.extNum||c.client.nom||''));}catch(e){}
+  // ② : marquera aussi la commande « Traitée » dans Shopify quand le token sera branché
+  toast('Marquée Traité ✓ — à envoyer à Ozone depuis l\'onglet Traité'); renderConfirm(); try{renderHistorique();}catch(e){}
 }
-/* envoi groupé : toutes les confirmées pas encore envoyées à Ozone */
+/* envoi groupé à Ozone : les commandes « Traité » pas encore envoyées (sélection, sinon toutes) */
 async function cfSendAllOzone(){
   if(!supa){ toast('Hors ligne — envoi impossible',true); return; }
-  const list=confirms.filter(c=>c.statut==='attente' && !c.ozSent);
-  if(!list.length){ toast('Aucune commande « en cours » à envoyer'); return; }
-  if(!confirm('Envoyer '+list.length+' commande(s) à Ozone (passeront en Traité) ?')) return;
+  let list=confirms.filter(c=>c.statut==='traite' && !c.ozSent);
+  if(cfSel.size){ const sel=list.filter(c=>cfSel.has(c.id)); if(sel.length) list=sel; }
+  if(!list.length){ toast('Aucune commande « Traité » à envoyer (marque-les Traité d\'abord)'); return; }
+  if(!confirm('Envoyer '+list.length+' commande(s) à Ozone ?')) return;
   let ok=0, fail=0;
-  for(const c of list){ await cfSendOzone(c.id,{batch:true}); if(c.ozSent) ok++; else fail++; }
+  for(const c of list){ await cfSendOzone(c.id,{batch:true}); if(c.ozSent){ ok++; cfSel.delete(c.id); } else fail++; }
   cfSave(); renderConfirm(); try{renderHistorique();}catch(e){}
   toast(ok+' envoyée(s) à Ozone'+(fail?(' · '+fail+' en erreur (voir ⚠)'):'')+' ✓', fail>0);
 }
