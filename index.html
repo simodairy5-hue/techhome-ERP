@@ -3624,7 +3624,7 @@ document.getElementById('mv-print').addEventListener('click',()=>{
 /* ============================================================
    CONFIRMATION DES COMMANDES (import Shopify / WhatsApp → revue → bon + stock)
 ============================================================ */
-const CF_STATUTS={attente:{label:'En attente',color:'#b45309',bg:'#fffbeb'},confirme:{label:'Confirmée',color:'#0b7a70',bg:'#ecfdf5'},rappel:{label:'À rappeler',color:'#1d4ed8',bg:'#eff6ff'},annule:{label:'Annulée',color:'#b91c1c',bg:'#fef2f2'}};
+const CF_STATUTS={attente:{label:'En attente',color:'#b45309',bg:'#fffbeb'},confirme:{label:'En cours',color:'#1d4ed8',bg:'#eff6ff'},traite:{label:'Traité',color:'#0b7a70',bg:'#ecfdf5'},annule:{label:'Annulé',color:'#b91c1c',bg:'#fef2f2'},rappel:{label:'À rappeler',color:'#92400e',bg:'#fff7ed'}};
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
 let cfFilter='attente', cfCurrent=null;
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
@@ -3709,7 +3709,7 @@ function renderConfirm(){
   confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; });
   document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
   const fdiv=document.getElementById('cf-filters');
-  const chips=[['attente','En attente'],['confirme','Confirmées'],['rappel','À rappeler'],['annule','Annulées'],['','Toutes']];
+  const chips=[['attente','En attente'],['confirme','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
   fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; return `<button class="btn btn-sm ${on?'btn-dark':'btn-ghost'}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
   fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; renderConfirm(); });
   const rows=cfList(cfFilter);
@@ -3790,7 +3790,7 @@ function renderCfReview(){
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
       <button class="btn btn-sm" id="cr-confirm" style="background:#0b7a70;color:#fff;border:none">✓ Confirmé</button>
-      <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#1d4ed8;border-color:#1d4ed8">⏳ Pas de réponse / à rappeler</button>
+      <button class="btn btn-ghost btn-sm" id="cr-rappel" style="color:#92400e;border-color:#92400e">⏳ À rappeler (note)</button>
       <button class="btn btn-ghost btn-sm" id="cr-annule" style="color:#b91c1c;border-color:#b91c1c">✕ Annulé</button>
       ${c.statut!=='attente'?'<button class="btn btn-ghost btn-sm" id="cr-reopen" style="color:#475569">↩ Remettre en attente</button>':''}
       <button class="btn btn-ghost btn-sm" id="cr-ozone" style="color:#0b7a70;border-color:#0b7a70">📦 Envoyer à Ozone</button>
@@ -3821,12 +3821,17 @@ function renderCfReview(){
   document.getElementById('cr-confirm').onclick=()=>cfConfirm(c.id);
   document.getElementById('cr-ozone').onclick=()=>cfSendOzone(c.id);
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
-  document.getElementById('cr-rappel').onclick=()=>cfSetStatut(c.id,'rappel');
+  document.getElementById('cr-rappel').onclick=()=>cfRappelComment(c.id);
   document.getElementById('cr-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rb=document.getElementById('cr-reopen'); if(rb) rb.onclick=()=>cfReopen(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
-function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Marquée à rappeler'); renderConfirm(); }
+function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c); let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||''; c.statut=st; c.statutMotif=motif; cfSave(); toast(st==='annule'?'Commande annulée':'Statut mis à jour'); renderConfirm(); }
+function cfRappelComment(id){ const c=cfFind(id); if(!c) return; cfGrab(c);
+  const n=(c.client.note||'').trim();
+  if(!/rappel/i.test(n)) c.client.note=(n?n+' · ':'')+'à rappeler';
+  cfSave(); toast('« à rappeler » ajouté au commentaire'); renderConfirm();
+}
 function cfReopen(id){
   const c=cfFind(id); if(!c)return;
   if(c.bonId){ toast('Déjà dans le bon du jour — retire-la du bon d\'abord',true); return; }
@@ -3867,7 +3872,7 @@ async function cfSendAllOzone(){
   toast(ok+' envoyée(s) à Ozone'+(fail?(' · '+fail+' en erreur (voir ⚠)'):'')+' ✓', fail>0);
 }
 /* ---- Bon du jour : regroupe les commandes confirmées pas encore mises dans un bon ---- */
-function cfPendingConfirmed(){ return confirms.filter(c=>c.statut==='confirme' && !c.bonId); }
+function cfPendingConfirmed(){ return confirms.filter(c=>c.ozSent && !c.bonId); }
 function renderBonDuJour(){
   const panel=document.getElementById('bdj-panel'); if(!panel) return;
   const list=cfPendingConfirmed();
@@ -3947,7 +3952,7 @@ async function cfSendOzone(id,opts){
     if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
     c.ozSending=false;
     if(payload&&payload.ok){
-      c.ozSent=true; c.ozTracking=payload.tracking||c.ozNum||''; c.ozError='';
+      c.ozSent=true; c.ozTracking=payload.tracking||c.ozNum||''; c.ozError=''; c.statut='traite';
       cfSave(); try{logAudit('creation','Colis Ozone créé '+(c.ozTracking||'')+' · '+(c.client.nom||''));}catch(e){}
       if(!opts.batch) toast('📦 Colis créé chez Ozone ✓'+(payload.tracking?(' — '+payload.tracking):''));
     }else{
@@ -4029,7 +4034,7 @@ function cfExport(){
 function cfMapShopifyStatus(o){
   if(!o) return null;
   if(o.cancelled) return 'annule';                                  // Annulée
-  if(String(o.fulfillment_status||'').toLowerCase()==='fulfilled') return 'confirme'; // Traitée → Confirmée
+  if(String(o.fulfillment_status||'').toLowerCase()==='fulfilled') return 'traite'; // Traitée → Traité
   return null;                                                      // ouverte/non traitée → pas de changement forcé
 }
 async function cfSyncShopify(silent){
