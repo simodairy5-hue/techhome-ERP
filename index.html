@@ -3798,21 +3798,36 @@ function cfMatch(c,q){
 function cfOzSortKey(c){ const v=((c&&c.ozNum)||'').trim(); if(!v) return '￿';
   const m=v.match(/^(.*?)(\d+)(\D*)$/); if(!m) return '0'+v.toLowerCase();
   return '0'+m[1].toLowerCase()+m[2].padStart(12,'0')+m[3].toLowerCase(); }
+/* problèmes à signaler avant l'envoi à Ozone : 0 DH, pas de N°, produit non reconnu */
+function cfIssues(c){
+  const iss=[];
+  if(!(+c.prix>0)) iss.push('0 DH');
+  if(!((c.ozNum||'').trim())) iss.push('pas de N°');
+  const lines=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
+  if(!lines.length) iss.push('aucun produit');
+  else if(lines.some(l=>!(l.ref&&bcIsKnown(l.ref)))) iss.push('produit inconnu');
+  return iss;
+}
+function cfStatMatch(c,st){
+  if(!st) return true;
+  if(st==='asend') return c.statut==='traite' && !c.ozSent;   // « À envoyer » = Traité pas encore chez Ozone
+  return c.statut===st;
+}
 function cfList(st){ const q=(cfSearch||'').trim().toLowerCase();
   const useSt = q ? null : st;   // en recherche : on cherche dans TOUTES les commandes (tous statuts)
-  return confirms.filter(c=>(!useSt||c.statut===useSt)&&cfMatch(c,q)).sort((a,b)=>cfOzSortKey(a).localeCompare(cfOzSortKey(b))); }
+  return confirms.filter(c=>cfStatMatch(c,useSt)&&cfMatch(c,q)).sort((a,b)=>cfOzSortKey(a).localeCompare(cfOzSortKey(b))); }
 function cfFind(id){ return confirms.find(c=>c.id===id); }
 
 function renderConfirm(){
   const tb=document.querySelector('#cf-table tbody'); if(!tb) return;
   // migration anciens statuts → nouveaux (Nouvelle / En cours / Traité / Annulé)
   { let mig=false; confirms.forEach(c=>{ if(c.statut==='confirme'){ c.statut=c.ozSent?'traite':'encours'; mig=true; } else if(c.statut==='rappel'){ c.statut='attente'; mig=true; } }); if(mig) cfSave(); }
-  const counts={attente:0,encours:0,traite:0,annule:0};
-  confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; });
+  const counts={attente:0,encours:0,traite:0,annule:0,asend:0};
+  confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; if(c.statut==='traite'&&!c.ozSent) counts.asend++; });
   document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
   const fdiv=document.getElementById('cf-filters');
-  const chips=[['attente','Nouvelle'],['encours','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
-  fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; return `<button class="btn btn-sm ${on?'btn-dark':'btn-ghost'}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
+  const chips=[['attente','Nouvelle'],['encours','En cours'],['asend','📦 À envoyer'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
+  fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; const hl=(k==='asend'&&n>0); return `<button class="btn btn-sm ${on?'btn-dark':(hl?'btn-primary':'btn-ghost')}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
   fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; cfCurrent=null; renderConfirm(); });
   const rows=cfList(cfFilter);
   document.getElementById('cf-all-count').textContent=rows.length;
@@ -3832,7 +3847,7 @@ function renderConfirm(){
       <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
       <td>${esc(c.client.ville||'—')}</td>
       <td style="font-size:12px">${esc(prod)||'—'}</td>
-      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?(' <span class="cmd-badge" style="background:'+(c.ozManual?'#f5f3ff':'#eef2ff')+';color:'+(c.ozManual?'#7c3aed':'#0b7a70')+'">📦 '+(c.ozManual?'Ozone (manuel)':'envoyé')+'</span>'):(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}</td>
+      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?(' <span class="cmd-badge" style="background:'+(c.ozManual?'#f5f3ff':'#eef2ff')+';color:'+(c.ozManual?'#7c3aed':'#0b7a70')+'">📦 '+(c.ozManual?'Ozone (manuel)':'envoyé')+'</span>'):(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}${(c.statut==='traite'&&!c.ozSent)?(function(){var is=cfIssues(c);return is.length?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c" title="À vérifier avant envoi">⚠ '+esc(is.join(' · '))+'</span>':'';})():''}</td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cfopen="${c.id}">Revoir</button></td>
     </tr>`;
   }).join('');
@@ -4029,7 +4044,23 @@ async function cfSendAllOzone(){
   let list=confirms.filter(c=>c.statut==='traite' && !c.ozSent);
   if(cfSel.size){ const sel=list.filter(c=>cfSel.has(c.id)); if(sel.length) list=sel; }
   if(!list.length){ toast('Aucune commande « Traité » à envoyer (marque-les Traité d\'abord)'); return; }
-  if(!confirm('Envoyer '+list.length+' commande(s) à Ozone ?')) return;
+  // RAPPEL avant envoi : commandes à 0 DH, produit non reconnu, ou sans N°
+  const flagged=list.map(c=>({c,iss:cfIssues(c)})).filter(x=>x.iss.length);
+  if(flagged.length){
+    const n0=flagged.filter(x=>x.iss.includes('0 DH')).length;
+    const nunk=flagged.filter(x=>x.iss.includes('produit inconnu')||x.iss.includes('aucun produit')).length;
+    const nno=flagged.filter(x=>x.iss.includes('pas de N°')).length;
+    let msg='⚠ ATTENTION avant d\'envoyer à Ozone :\n\n';
+    if(n0) msg+='• '+n0+' commande(s) à 0 DH (prix à encaisser vide)\n';
+    if(nunk) msg+='• '+nunk+' commande(s) avec produit non reconnu / sans produit\n';
+    if(nno) msg+='• '+nno+' commande(s) sans N° de commande\n';
+    msg+='\nDétail :\n'+flagged.slice(0,15).map(x=>'   '+(x.c.extNum||x.c.ozNum||x.c.client&&x.c.client.nom||'?')+' → '+x.iss.join(', ')).join('\n');
+    if(flagged.length>15) msg+='\n   … +'+(flagged.length-15)+' autre(s)';
+    msg+='\n\nCorrige-les d\'abord, ou envoie quand même ?\n\n[OK] = envoyer quand même   ·   [Annuler] = corriger d\'abord';
+    if(!confirm(msg)) return;
+  } else {
+    if(!confirm('Envoyer '+list.length+' commande(s) à Ozone ?')) return;
+  }
   let ok=0, fail=0;
   for(const c of list){ await cfSendOzone(c.id,{batch:true}); if(c.ozSent){ ok++; cfSel.delete(c.id); } else fail++; }
   cfSave(); renderConfirm(); try{renderHistorique();}catch(e){}
