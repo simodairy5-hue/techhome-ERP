@@ -3822,6 +3822,7 @@ function renderConfirm(){
   if(detail) renderCfReview(); else cfCurrent=null;
 }
 function cfOpen(id){ cfCurrent=id;
+  if(cfEnsureOzNum(cfFind(id))) cfSave();
   document.getElementById('cf-review').style.display='block';
   { const lp=document.getElementById('cf-listpanel'); if(lp) lp.style.display='none'; }
   renderCfReview(); try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){} }
@@ -3919,7 +3920,7 @@ function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
   if(!cfAllowed(c.statut,st)){ toast('Changement impossible depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   if(c.ozSent && st!=='traite'){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nChanger le statut ne le supprime PAS chez Ozone — pense à le gérer là-bas.\n\nContinuer ?')) return; }
   let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
-  c.statut=st; c.statutMotif=motif; cfSave();
+  c.statut=st; c.statutMotif=motif; cfEnsureOzNum(c); cfSave();
   try{logAudit('modification','Statut → '+((CF_STATUTS[st]||{}).label||st)+' · '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c, (st==='annule'||st==='encours')?{status:st, note:c.client.note||''}:{note:c.client.note||''}); // → Shopify
   toast('Statut : '+((CF_STATUTS[st]||{}).label||st)); renderConfirm();
@@ -3940,13 +3941,22 @@ function cfReopen(id){
 }
 /* incrémente un code type « 26n221 » → « 26n222 » (dernier groupe de chiffres) */
 function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!m) return code; return m[1]+String(parseInt(m[2],10)+1).padStart(m[2].length,'0')+m[3]; }
+/* attribue le prochain N° Ozone à une commande confirmée (En cours/Traité) qui n'en a pas encore,
+   pour qu'il soit visible AVANT l'envoi. Nouvelle/Annulé n'en consomment pas. Renvoie true si attribué. */
+function cfEnsureOzNum(c){
+  if(!c || (c.ozNum||'').trim()) return false;
+  if(c.statut!=='encours' && c.statut!=='traite') return false;
+  const n=(settings.ozNext||'').trim(); if(!n) return false;
+  c.ozNum=n; settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){}
+  return true;
+}
 /* marque Traité (statut uniquement) — l'envoi à Ozone se fait depuis l'onglet Traité */
 function cfMarkTraite(id){
   const c=cfFind(id); if(!c) return; cfGrab(c);
   if(c.statut!=='traite' && !cfAllowed(c.statut,'traite')){ toast('Impossible de traiter depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
-  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
+  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfEnsureOzNum(c); cfSave();
   try{logAudit('modification','Commande marquée Traité '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c,{status:'traite', note:c.client.note||''}); // → Shopify : Traitée + note
   toast('Marquée Traité ✓ — à envoyer à Ozone depuis l\'onglet Traité'); renderConfirm(); try{renderHistorique();}catch(e){}
