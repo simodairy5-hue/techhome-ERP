@@ -3626,6 +3626,18 @@ document.getElementById('mv-print').addEventListener('click',()=>{
    CONFIRMATION DES COMMANDES (import Shopify / WhatsApp → revue → bon + stock)
 ============================================================ */
 const CF_STATUTS={attente:{label:'Nouvelle',color:'#b45309',bg:'#fffbeb'},encours:{label:'En cours',color:'#1d4ed8',bg:'#eff6ff'},traite:{label:'Traité',color:'#0b7a70',bg:'#ecfdf5'},annule:{label:'Annulé',color:'#b91c1c',bg:'#fef2f2'}};
+/* Transitions autorisées — calquées sur le cycle de vie Shopify (sens unique) :
+   Nouvelle → En cours / Traité / Annulé · En cours → Traité / Annulé · Traité → Annulé · Annulé = définitif */
+const CF_TRANS={attente:['encours','traite','annule'],encours:['traite','annule'],traite:['annule'],annule:[]};
+function cfAllowed(from,to){ if(from===to) return false; return (CF_TRANS[from]||[]).includes(to); }
+function cfStatutBtn(c,to,label,color){
+  const cur=c.statut===to, ok=cur||cfAllowed(c.statut,to);
+  const style=cur?('background:'+color+';color:#fff;border:none')
+    :ok?('background:#fff;color:'+color+';border:1px solid '+color)
+    :('background:#f1f5f9;color:#cbd5e1;border:1px solid #e2e8f0;cursor:not-allowed');
+  const dis=(!cur&&!ok)?(' disabled title="Impossible depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » — verrouillé comme sur Shopify"'):'';
+  return '<button class="btn btn-sm" id="cr-st-'+to+'" style="'+style+'"'+dis+'>'+label+'</button>';
+}
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
 let cfFilter='attente', cfCurrent=null, cfSel=new Set();
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
@@ -3798,11 +3810,12 @@ function renderCfReview(){
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
       <span style="font-size:12px;color:var(--muted);align-self:center">Marquer :</span>
-      <button class="btn btn-sm" id="cr-st-encours" style="${c.statut==='encours'?'background:#1d4ed8;color:#fff;border:none':'background:#fff;color:#1d4ed8;border:1px solid #1d4ed8'}">● En cours</button>
-      <button class="btn btn-sm" id="cr-st-traite" style="${c.statut==='traite'?'background:#0b7a70;color:#fff;border:none':'background:#fff;color:#0b7a70;border:1px solid #0b7a70'}">✓ Traité</button>
-      <button class="btn btn-sm" id="cr-st-annule" style="${c.statut==='annule'?'background:#b91c1c;color:#fff;border:none':'background:#fff;color:#b91c1c;border:1px solid #b91c1c'}">✕ Annulé</button>
+      ${cfStatutBtn(c,'encours','● En cours','#1d4ed8')}
+      ${cfStatutBtn(c,'traite','✓ Traité','#0b7a70')}
+      ${cfStatutBtn(c,'annule','✕ Annulé','#b91c1c')}
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
+    ${c.statut==='annule'?'<div style="margin-top:8px;font-size:12px;color:#b91c1c">🔒 Commande annulée — statut définitif (comme sur Shopify).</div>':(c.statut==='traite'?'<div style="margin-top:8px;font-size:12px;color:#0b7a70">🔒 Commande traitée — ne peut plus revenir « En cours » (comme sur Shopify).</div>':'')}
     ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
@@ -3832,6 +3845,7 @@ function renderCfReview(){
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
 function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
+  if(!cfAllowed(c.statut,st)){ toast('Changement impossible depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   if(c.ozSent && st!=='traite'){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nChanger le statut ne le supprime PAS chez Ozone — pense à le gérer là-bas.\n\nContinuer ?')) return; }
   let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
   c.statut=st; c.statutMotif=motif; cfSave();
@@ -3858,6 +3872,7 @@ function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!
 /* marque Traité (statut uniquement) — l'envoi à Ozone se fait depuis l'onglet Traité */
 function cfMarkTraite(id){
   const c=cfFind(id); if(!c) return; cfGrab(c);
+  if(c.statut!=='traite' && !cfAllowed(c.statut,'traite')){ toast('Impossible de traiter depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
   c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfSave();
