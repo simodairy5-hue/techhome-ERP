@@ -966,7 +966,12 @@ async function cloudPull(){
   try{
     const {data,error}=await supa.from('crm_data').select('key,value');
     if(error) throw error;
-    (data||[]).forEach(r=>{ try{ localStorage.setItem(r.key,JSON.stringify(r.value)); }catch(e){} });
+    (data||[]).forEach(r=>{
+      if(r.key===KEY.conf){   // commandes : fusionner avec le local pour ne pas perdre les commandes locales
+        let ex=[]; try{ ex=JSON.parse(localStorage.getItem(KEY.conf)||'[]'); }catch(e){}
+        try{ localStorage.setItem(KEY.conf, JSON.stringify(cfMergeArr(ex, Array.isArray(r.value)?r.value:[]))); }catch(e){}
+      } else { try{ localStorage.setItem(r.key,JSON.stringify(r.value)); }catch(e){} }
+    });
     setCloudStatus(true); return true;
   }catch(e){ setCloudStatus(false); return false; }
 }
@@ -974,19 +979,29 @@ async function cloudPull(){
    on va rechercher le bloc « confirms » dans le cloud et on l'applique s'il a changé.
    Appelé périodiquement et au retour sur l'onglet — pour que le PC voie les
    « En cours » faits depuis le téléphone même sans Realtime. */
+/* FUSION (union) des commandes : le cloud fait foi pour les commandes communes,
+   MAIS on garde les commandes locales que le cloud n'a pas (sinon un appareil
+   efface les commandes importées par l'autre → d'où des commandes qui manquent). */
+function cfMergeArr(localArr, cloudArr){
+  const local=Array.isArray(localArr)?localArr:[];
+  const cloud=Array.isArray(cloudArr)?cloudArr:[];
+  const ids=new Set(); const merged=[];
+  cloud.forEach(c=>{ if(c&&c.id && !ids.has(c.id)){ ids.add(c.id); merged.push(c); } });
+  local.forEach(c=>{ if(c&&c.id && !ids.has(c.id)){ ids.add(c.id); merged.push(c); } }); // locales absentes du cloud
+  return merged;
+}
 async function cloudSyncConfirms(){
   if(!supa || !cloudReady || testMode) return;
-  if(Date.now()-(lastPush[KEY.conf]||0)<3500) return;   // on vient d'écrire : ne pas s'auto-écraser
+  if(Date.now()-(lastPush[KEY.conf]||0)<2000) return;   // on vient d'écrire : petite garde
   try{
     const {data,error}=await supa.from('crm_data').select('value').eq('key',KEY.conf).maybeSingle();
     if(error||!data) return;
-    const cloudStr=JSON.stringify(data.value||[]);
-    if(cloudStr!==JSON.stringify(confirms)){
-      try{ localStorage.setItem(KEY.conf,cloudStr); }catch(e){}
-      confirms=JSON.parse(cloudStr);
-      try{renderConfirm();}catch(e){}
-      try{renderHistorique();}catch(e){}
-    }
+    const cloudArr=Array.isArray(data.value)?data.value:[];
+    const merged=cfMergeArr(confirms, cloudArr);
+    const mergedStr=JSON.stringify(merged), localStr=JSON.stringify(confirms), cloudStr=JSON.stringify(cloudArr);
+    if(mergedStr!==localStr){ confirms=merged; try{localStorage.setItem(KEY.conf,mergedStr);}catch(e){} try{renderConfirm();}catch(e){} try{renderHistorique();}catch(e){} }
+    else confirms=merged;
+    if(mergedStr!==cloudStr){ cloudPush(KEY.conf, confirms); }   // le cloud manque des commandes qu'on a → on pousse l'union
   }catch(e){}
 }
 function cloudSubscribe(){
@@ -996,7 +1011,10 @@ function cloudSubscribe(){
       const row=payload.new; if(!row||!row.key) return;
       if(testMode) return;   // mode essai : on n'applique pas les mises à jour entrantes (pour ne pas effacer le test)
       if(Date.now()-(lastPush[row.key]||0)<3500) return;   // ignore nos propres écritures
-      try{ localStorage.setItem(row.key,JSON.stringify(row.value)); }catch(e){}
+      if(row.key===KEY.conf){   // commandes : fusionner (union) pour ne pas effacer les commandes locales
+        let ex=[]; try{ ex=JSON.parse(localStorage.getItem(KEY.conf)||'[]'); }catch(e){}
+        try{ localStorage.setItem(KEY.conf, JSON.stringify(cfMergeArr(ex, Array.isArray(row.value)?row.value:[]))); }catch(e){}
+      } else { try{ localStorage.setItem(row.key,JSON.stringify(row.value)); }catch(e){} }
       reloadAll();
       toast('Mise à jour reçue (synchro) ✓');
     })
