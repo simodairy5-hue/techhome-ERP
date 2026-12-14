@@ -368,6 +368,7 @@
 
     <div class="panel" id="cf-review" style="display:none">
       <div class="panel-h" style="flex-wrap:wrap;gap:8px">
+        <button class="btn btn-ghost btn-sm" id="cf-retour">← Retour à la liste</button>
         <span id="cf-rev-title">Commande</span>
         <span style="margin-left:auto;display:flex;gap:7px;align-items:center">
           <button class="btn btn-ghost btn-sm" id="cf-prev">←</button>
@@ -378,7 +379,7 @@
       <div style="padding:16px" id="cf-rev-body"></div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="cf-listpanel">
       <div class="panel-h" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Toutes les commandes <span class="pill" id="cf-all-count"></span>
         <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
           <input id="cf-search" type="search" placeholder="🔍 Nom, N°, téléphone, ville…" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:230px">
@@ -3787,7 +3788,7 @@ function renderConfirm(){
   const fdiv=document.getElementById('cf-filters');
   const chips=[['attente','Nouvelle'],['encours','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
   fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; return `<button class="btn btn-sm ${on?'btn-dark':'btn-ghost'}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
-  fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; renderConfirm(); });
+  fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; cfCurrent=null; renderConfirm(); });
   const rows=cfList(cfFilter);
   document.getElementById('cf-all-count').textContent=rows.length;
   { const em=document.getElementById('cf-empty'); if(em){ em.style.display=rows.length?'none':'block';
@@ -3814,9 +3815,17 @@ function renderConfirm(){
   { const sa=document.getElementById('cf-selall'); if(sa) sa.onclick=()=>{ const send=confirms.filter(c=>c.statut==='traite'&&!c.ozSent); if(sa.checked) send.forEach(c=>cfSel.add(c.id)); else send.forEach(c=>cfSel.delete(c.id)); renderConfirm(); }; }
   tb.querySelectorAll('[data-cfopen]').forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); cfOpen(b.dataset.cfopen); });
   tb.querySelectorAll('[data-cfrow]').forEach(r=>r.onclick=()=>cfOpen(r.dataset.cfrow));
-  if(cfCurrent && cfFind(cfCurrent)) renderCfReview(); else { cfCurrent=null; document.getElementById('cf-review').style.display='none'; }
+  // « Liste d'abord » : la liste par défaut, le détail s'ouvre seulement sur « Revoir »
+  const detail=!!(cfCurrent && cfFind(cfCurrent));
+  document.getElementById('cf-review').style.display=detail?'block':'none';
+  { const lp=document.getElementById('cf-listpanel'); if(lp) lp.style.display=detail?'none':'block'; }
+  if(detail) renderCfReview(); else cfCurrent=null;
 }
-function cfOpen(id){ cfCurrent=id; document.getElementById('cf-review').style.display='block'; renderCfReview(); try{document.getElementById('cf-review').scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){} }
+function cfOpen(id){ cfCurrent=id;
+  document.getElementById('cf-review').style.display='block';
+  { const lp=document.getElementById('cf-listpanel'); if(lp) lp.style.display='none'; }
+  renderCfReview(); try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){} }
+function cfBackToList(){ cfCurrent=null; renderConfirm(); try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){} }
 function cfNav(d){ const q=cfList(cfFilter); const i=q.findIndex(x=>x.id===cfCurrent); if(i<0){ if(q.length)cfOpen(q[0].id); return; } const j=i+d; if(j>=0&&j<q.length) cfOpen(q[j].id); }
 function cfGrab(c){
   if(!c||cfCurrent!==c.id) return;
@@ -4244,6 +4253,7 @@ try{
   { const e=document.getElementById('cf-sendoz'); if(e) e.onclick=cfSendAllOzone; }
   { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
   { const e=document.getElementById('cf-diagshop'); if(e) e.onclick=cfDiagShopify; }
+  { const e=document.getElementById('cf-retour'); if(e) e.onclick=cfBackToList; }
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
   { const se=document.getElementById('cf-search'); if(se){ se.value=cfSearch; let t=null; se.oninput=()=>{ cfSearch=se.value; clearTimeout(t); t=setTimeout(()=>{ renderConfirm(); const s=document.getElementById('cf-search'); if(s){ s.focus(); try{s.setSelectionRange(s.value.length,s.value.length);}catch(e){} } }, 180); }; } }
