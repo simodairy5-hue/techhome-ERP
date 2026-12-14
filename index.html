@@ -4400,6 +4400,10 @@ garReset();
   migrateStock();                      // convertit l'ancien stock en mouvements (après la synchro)
   renderStock();
   cloudSubscribe();                    // écoute les changements des autres appareils
+  // synchro immédiate au chargement : pousse tout de suite les commandes locales vers le cloud
+  // et récupère celles des autres appareils, sans attendre le minuteur de 40 s.
+  setTimeout(()=>{ try{ cloudSyncConfirms(); }catch(e){} }, 1500);
+  setTimeout(()=>{ try{ cloudSyncConfirms(); }catch(e){} }, 6000);
 })();
 </script>
 </body>
