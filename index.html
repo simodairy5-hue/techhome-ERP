@@ -383,7 +383,7 @@
     <div class="panel" id="cf-listpanel">
       <div class="panel-h" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Toutes les commandes <span class="pill" id="cf-all-count"></span>
         <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
-          <input id="cf-search" type="search" placeholder="🔍 Nom, N°, téléphone, ville…" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:230px">
+          <input id="cf-search" type="search" placeholder="🔍 N° Shopify, N° Ozone, nom, tél, ville…" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:250px">
         </div>
       </div>
       <div style="overflow:auto">
@@ -3781,7 +3781,8 @@ function cfOzSortKey(c){ const v=((c&&c.ozNum)||'').trim(); if(!v) return '￿';
   const m=v.match(/^(.*?)(\d+)(\D*)$/); if(!m) return '0'+v.toLowerCase();
   return '0'+m[1].toLowerCase()+m[2].padStart(12,'0')+m[3].toLowerCase(); }
 function cfList(st){ const q=(cfSearch||'').trim().toLowerCase();
-  return confirms.filter(c=>(!st||c.statut===st)&&cfMatch(c,q)).sort((a,b)=>cfOzSortKey(a).localeCompare(cfOzSortKey(b))); }
+  const useSt = q ? null : st;   // en recherche : on cherche dans TOUTES les commandes (tous statuts)
+  return confirms.filter(c=>(!useSt||c.statut===useSt)&&cfMatch(c,q)).sort((a,b)=>cfOzSortKey(a).localeCompare(cfOzSortKey(b))); }
 function cfFind(id){ return confirms.find(c=>c.id===id); }
 
 function renderConfirm(){
