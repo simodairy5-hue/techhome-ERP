@@ -3641,8 +3641,9 @@ function cfStatutBtn(c,to,label,color){
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
 let cfFilter='attente', cfCurrent=null, cfSel=new Set();
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
-let ozCities=[];
+let ozCities=[], ozCitiesErr='', ozCitiesLoading=false;
 function ozNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
+function ozReload(){ ozCitiesLoading=true; try{cfVilleSync();}catch(e){} toast('Chargement des villes Ozone…'); loadOzCities(true); }
 /* téléphone marocain → format local Ozone : 0XXXXXXXXX */
 function ozPhone(t){
   let s=String(t||'').replace(/\D/g,'');
@@ -3663,17 +3664,22 @@ function ozCityMatch(v){ // null=vide, 'unknown'=liste pas chargée, string=nom 
 function fillOzCitiesDL(){ const dl=document.getElementById('oz-cities-dl'); if(!dl) return; dl.innerHTML=ozCities.map(c=>'<option value="'+esc(c.name)+'"></option>').join(''); }
 async function loadOzCities(force){
   try{ const raw=localStorage.getItem('oz_cities'), at=+localStorage.getItem('oz_cities_at')||0;
-    if(!force && raw && (Date.now()-at)<24*3600*1000){ ozCities=JSON.parse(raw)||[]; fillOzCitiesDL(); return; } }catch(e){}
-  if(!supa) return;
+    if(!force && raw && (Date.now()-at)<24*3600*1000){ ozCities=JSON.parse(raw)||[]; if(ozCities.length){ ozCitiesErr=''; fillOzCitiesDL(); return; } } }catch(e){}
+  if(!supa){ ozCitiesErr='hors ligne'; ozCitiesLoading=false; try{cfVilleSync();}catch(e){} return; }
+  ozCitiesLoading=true;
   try{
     const {data,error}=await supa.functions.invoke('ozone-push',{body:{action:'cities'}});
     let payload=data; if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
-    if(payload&&payload.ok&&Array.isArray(payload.cities)){
+    if(payload&&payload.ok&&Array.isArray(payload.cities)&&payload.cities.length){
       ozCities=payload.cities.map(c=>({id:String(c.id||''),name:String(c.name||'')})).filter(c=>c.name);
+      ozCitiesErr='';
       try{ localStorage.setItem('oz_cities',JSON.stringify(ozCities)); localStorage.setItem('oz_cities_at',String(Date.now())); }catch(e){}
-      fillOzCitiesDL(); if(cfCurrent&&typeof cfVilleSync==='function') cfVilleSync();
+    } else {
+      ozCitiesErr=(payload&&(payload.message||payload.error))||'réponse vide de la fonction';
     }
-  }catch(e){}
+  }catch(e){ ozCitiesErr=String(e&&e.message||e); }
+  ozCitiesLoading=false;
+  fillOzCitiesDL(); if(cfCurrent&&typeof cfVilleSync==='function') cfVilleSync();
 }
 function cfTelSync(){
   const el=document.getElementById('cr-tel'), hint=document.getElementById('cr-tel-hint'); if(!el) return;
@@ -3687,7 +3693,12 @@ function cfVilleSync(){
   const el=document.getElementById('cr-ville'), hint=document.getElementById('cr-ville-hint'); if(!el) return;
   const v=el.value.trim(); const m=ozCityMatch(v);
   if(!v){ if(hint) hint.innerHTML=''; el.style.borderColor=''; return; }
-  if(m==='unknown'){ if(hint) hint.innerHTML='<span style="color:#64748b">liste Ozone non chargée</span>'; el.style.borderColor=''; }
+  if(m==='unknown'){ el.style.borderColor='';
+    if(hint){
+      if(ozCitiesLoading){ hint.innerHTML='<span style="color:#64748b">⏳ chargement des villes Ozone…</span>'; }
+      else hint.innerHTML='<span style="color:#b45309">⚠ villes Ozone non chargées'+(ozCitiesErr?(' ('+esc(ozCitiesErr)+')'):'')+' — <a href="#" onclick="ozReload();return false" style="color:#1d4ed8">↻ recharger</a></span>';
+    }
+  }
   else if(m){ if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ '+esc(m)+'</span>'; el.style.borderColor='#0b7a70'; }
   else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
 }

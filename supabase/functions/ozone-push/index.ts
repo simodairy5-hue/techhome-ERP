@@ -22,25 +22,57 @@ const norm = (s: string) =>
   String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, " ").trim();
 
-// liste des villes Ozone (id + nom), mise en cache ~6h
-let CITY_CACHE: { id: string; name: string }[] | null = null;
-let CITY_AT = 0;
-async function cities() {
-  if (CITY_CACHE && Date.now() - CITY_AT < 6 * 3600 * 1000) return CITY_CACHE;
-  const r = await fetch(`${BASE}/cities`);
-  const j: any = await r.json();
+// extrait une liste [{id,name}] depuis n'importe quelle forme de réponse Ozone
+function extractCities(j: any): { id: string; name: string }[] {
   let list: any[] = [];
   if (Array.isArray(j)) list = j;
   else if (j && Array.isArray(j.cities)) list = j.cities;
   else if (j && Array.isArray(j.CITIES)) list = j.CITIES;
   else if (j && j.CITIES && typeof j.CITIES === "object") list = Object.values(j.CITIES);
+  else if (j && j.cities && typeof j.cities === "object") list = Object.values(j.cities);
   else if (j && typeof j === "object") list = (Object.values(j).find((v) => Array.isArray(v)) as any[]) || [];
-  CITY_CACHE = list.map((c: any) => ({
+  return list.map((c: any) => ({
     id: String(c.ID ?? c.id ?? c.city_id ?? c.CITY_ID ?? (Array.isArray(c) ? c[0] : "")),
-    name: String(c.NAME ?? c.name ?? c.city ?? c.CITY ?? (Array.isArray(c) ? c[1] : "")),
+    name: String(c.NAME ?? c.name ?? c.city ?? c.CITY ?? c.ville ?? (Array.isArray(c) ? c[1] : "")),
   })).filter((c) => c.id && c.name);
-  CITY_AT = Date.now();
-  return CITY_CACHE;
+}
+
+// liste des villes Ozone (id + nom), mise en cache ~6h.
+// On essaie plusieurs URLs car l'endpoint exact varie (avec ou sans clé/ID client).
+let CITY_CACHE: { id: string; name: string }[] | null = null;
+let CITY_AT = 0;
+let CITY_DEBUG: { tried: string[]; lastStatus: number; lastBody: string } = { tried: [], lastStatus: 0, lastBody: "" };
+function citiesUrls(): string[] {
+  const c = CUSTOMER_ID, k = API_KEY;
+  const u: string[] = [];
+  if (k) {
+    u.push(`${BASE}/customers/${c}/${k}/cities`);
+    u.push(`${BASE}/customers/${c}/${k}/get-cities`);
+    u.push(`${BASE}/customers/${c}/${k}/cities-list`);
+  }
+  u.push(`${BASE}/cities`);
+  u.push(`${BASE}/get-cities`);
+  return u;
+}
+async function cities() {
+  if (CITY_CACHE && CITY_CACHE.length && Date.now() - CITY_AT < 6 * 3600 * 1000) return CITY_CACHE;
+  const tried: string[] = [];
+  let lastStatus = 0, lastBody = "";
+  for (const url of citiesUrls()) {
+    const safe = url.replace(API_KEY || "\u0000", "***"); // ne jamais exposer la clé
+    try {
+      const r = await fetch(url);
+      lastStatus = r.status;
+      const txt = await r.text();
+      lastBody = txt.slice(0, 200);
+      let j: any; try { j = JSON.parse(txt); } catch { tried.push(`${safe} → ${r.status} (pas du JSON)`); continue; }
+      const mapped = extractCities(j);
+      if (mapped.length) { CITY_CACHE = mapped; CITY_AT = Date.now(); CITY_DEBUG = { tried, lastStatus, lastBody }; return CITY_CACHE; }
+      tried.push(`${safe} → ${r.status} (0 ville)`);
+    } catch (e) { tried.push(`${safe} → ${String(e).slice(0, 60)}`); }
+  }
+  CITY_DEBUG = { tried, lastStatus, lastBody };
+  return [];
 }
 async function cityId(v: string) {
   const raw = String(v || "").trim();
@@ -61,10 +93,16 @@ Deno.serve(async (req) => {
   let o: any;
   try { o = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
 
-  // Liste des villes Ozone (pour la liste déroulante de l'ERP) — ne nécessite pas la clé API
+  // Liste des villes Ozone (pour la liste déroulante de l'ERP)
   if (o && o.action === "cities") {
-    try { return json({ ok: true, cities: await cities() }); }
-    catch (e) { return json({ error: "cities_fail", message: String(e) }, 502); }
+    try {
+      const list = await cities();
+      if (list.length) return json({ ok: true, cities: list });
+      return json({ ok: false, error: "cities_vide",
+        message: "Ozone n'a renvoyé aucune ville — endpoint peut-être changé. Détails : " +
+          (CITY_DEBUG.tried.join(" | ") || "aucune URL testée"),
+        debug: CITY_DEBUG }, 200);
+    } catch (e) { return json({ ok: false, error: "cities_fail", message: String(e) }, 200); }
   }
 
   if (!API_KEY) return json({ error: "cle_manquante", message: "Clé API Ozone manquante (secret OZONE_API_KEY)." }, 500);
