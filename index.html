@@ -382,6 +382,7 @@
 
     <div class="panel" id="cf-listpanel">
       <div class="panel-h" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Toutes les commandes <span class="pill" id="cf-all-count"></span>
+        <span id="cf-subfilter" style="display:none;gap:6px"></span>
         <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
           <input id="cf-search" type="search" placeholder="🔍 N° Shopify, N° Ozone, nom, tél, ville…" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:250px">
         </div>
@@ -3692,7 +3693,7 @@ function cfStatutBtn(c,to,label,color){
   return '<button class="btn btn-sm" id="cr-st-'+to+'" style="'+style+'"'+dis+'>'+label+'</button>';
 }
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
-let cfFilter='attente', cfCurrent=null, cfSel=new Set(), cfSearch='';
+let cfFilter='attente', cfCurrent=null, cfSel=new Set(), cfSearch='', cfTraiteSub='all';
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
 let ozCities=[], ozCitiesErr='', ozCitiesLoading=false;
 function ozNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
@@ -3810,7 +3811,9 @@ function cfIssues(c){
 }
 function cfStatMatch(c,st){
   if(!st) return true;
-  if(st==='asend') return c.statut==='traite' && !c.ozSent;   // « À envoyer » = Traité pas encore chez Ozone
+  if(st==='traite'){ if(cfTraiteSub==='asend') return c.statut==='traite'&&!c.ozSent;
+                      if(cfTraiteSub==='sent')  return c.statut==='traite'&&c.ozSent;
+                      return c.statut==='traite'; }
   return c.statut===st;
 }
 function cfList(st){ const q=(cfSearch||'').trim().toLowerCase();
@@ -3826,8 +3829,15 @@ function renderConfirm(){
   confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; if(c.statut==='traite'&&!c.ozSent) counts.asend++; });
   document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
   const fdiv=document.getElementById('cf-filters');
-  const chips=[['attente','Nouvelle'],['encours','En cours'],['asend','📦 À envoyer'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
-  fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; const hl=(k==='asend'&&n>0); return `<button class="btn btn-sm ${on?'btn-dark':(hl?'btn-primary':'btn-ghost')}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
+  const chips=[['attente','Nouvelle'],['encours','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
+  fdiv.innerHTML=chips.map(([k,lab])=>{ const on=cfFilter===k; const n=k?(counts[k]||0):confirms.length; return `<button class="btn btn-sm ${on?'btn-dark':'btn-ghost'}" data-cff="${k}">${lab} (${n})</button>`; }).join('');
+  // sous-filtre visible uniquement dans « Traité » : Toutes / À envoyer / Envoyées
+  { const sf=document.getElementById('cf-subfilter'); if(sf){
+      if(cfFilter==='traite'){ sf.style.display='inline-flex';
+        sf.innerHTML=[['all','Toutes'],['asend','📦 À envoyer ('+counts.asend+')'],['sent','Envoyées']].map(([k,lab])=>`<button class="btn btn-sm ${cfTraiteSub===k?(k==='asend'&&counts.asend>0?'btn-primary':'btn-dark'):'btn-ghost'}" data-cfsub="${k}">${lab}</button>`).join('');
+        sf.querySelectorAll('[data-cfsub]').forEach(b=>b.onclick=()=>{ cfTraiteSub=b.dataset.cfsub; cfCurrent=null; renderConfirm(); });
+      } else { sf.style.display='none'; sf.innerHTML=''; }
+    } }
   fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; cfCurrent=null; renderConfirm(); });
   const rows=cfList(cfFilter);
   document.getElementById('cf-all-count').textContent=rows.length;
