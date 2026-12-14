@@ -4148,6 +4148,35 @@ function cfMapShopifyStatus(o){
   if(String(o.fulfillment_status||'').toLowerCase()==='fulfilled') return 'traite'; // Traitée → Traité
   return null;                                                      // ouverte/non traitée → pas de changement forcé
 }
+/* mappe le statut de fulfillment Shopify (lu via l'API) → statut CRM */
+function cfMapFulfillment(f,cancelled){
+  if(cancelled) return 'annule';
+  const s=String(f||'').toUpperCase();
+  if(s==='FULFILLED') return 'traite';
+  if(s==='IN_PROGRESS') return 'encours';   // « In progress » Shopify → En cours CRM
+  return null;                               // UNFULFILLED / ON_HOLD / autres → on ne force rien
+}
+/* Shopify → CRM : lit les statuts récents via l'API (dont « In progress » que le webhook ne transmet pas)
+   et met à jour les commandes CRM correspondantes, en respectant le cycle de vie (jamais en arrière). */
+async function cfPullStatuses(){
+  if(!supa) return 0;
+  let payload=null;
+  try{ const {data,error}=await supa.functions.invoke('shopify-push',{body:{action:'pull',days:21}});
+       payload=data; if(error){ try{payload=await error.context.json();}catch(_){payload=null;} } }catch(e){ return 0; }
+  if(!(payload&&payload.ok&&Array.isArray(payload.orders))) return 0;
+  const map={}; payload.orders.forEach(o=>{ if(o&&o.name) map[o.name]=o; });
+  let changed=0;
+  confirms.forEach(c=>{
+    if(c.source!=='shopify'||!c.extNum) return;
+    if(c.ozSent||c.bonId) return;                       // déjà traitée côté PC → on ne touche pas
+    const o=map[c.extNum]; if(!o) return;
+    const mapped=cfMapFulfillment(o.fulfillment,o.cancelled);
+    if(mapped && c.statut!==mapped && cfAllowed(c.statut,mapped)){   // cfAllowed = jamais un retour en arrière
+      c.statut=mapped; c.statutMotif=''; c.updatedAt=Date.now(); changed++;
+    }
+  });
+  return changed;
+}
 async function cfSyncShopify(silent){
   if(!supa){ if(!silent) toast('Hors ligne — synchro impossible',true); return; }
   try{
@@ -4174,6 +4203,9 @@ async function cfSyncShopify(silent){
       added++;
     });
     if(ids.length) await supa.from('shopify_inbox').update({imported:true}).in('order_id',ids);
+    // + remonte « In progress » (et Traité/Annulé) via l'API, que le webhook ne transmet pas
+    let pulled=0; try{ pulled=await cfPullStatuses(); }catch(e){}
+    updated+=pulled;
     if(added||updated){ cfSave(); renderConfirm(); try{renderHistorique();}catch(e){} }
     if(!silent) toast((added||updated)?([added?added+' nouvelle(s)':'',updated?updated+' mise(s) à jour':''].filter(Boolean).join(' · ')+' ✓'):'Aucune nouveauté');
   }catch(e){ if(!silent) toast('Synchro impossible',true); }

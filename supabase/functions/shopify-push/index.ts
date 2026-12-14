@@ -102,6 +102,18 @@ Deno.serve(async (req) => {
       return json({ ok: true, shop: d?.shop?.name, token_prefix: token.slice(0, 6) });
     }
 
+    // lecture GROUPÉE des statuts récents (Shopify → CRM) en UNE requête.
+    // Sert surtout à remonter « In progress » que le webhook ne sait pas transmettre.
+    if (o.action === "pull") {
+      const days = Math.min(90, Math.max(1, Number(o.days) || 14));
+      const since = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString().slice(0, 10);
+      const q = `query($q:String!){ orders(first:150, query:$q, sortKey:UPDATED_AT, reverse:true){
+        nodes{ name displayFulfillmentStatus cancelledAt } } }`;
+      const d = await gql(q, { q: `updated_at:>=${since}` });
+      const nodes = d?.orders?.nodes || [];
+      return json({ ok: true, orders: nodes.map((n: any) => ({ name: n.name, fulfillment: n.displayFulfillmentStatus, cancelled: !!n.cancelledAt })) });
+    }
+
     // lecture des statuts (Shopify → CRM) : [{name, status, note, cancelled}]
     if (o.action === "status") {
       const names: string[] = o.orders || [];
@@ -127,7 +139,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...res });
     }
 
-    return json({ error: "action_inconnue", message: "action attendue: ping | status | set" }, 400);
+    return json({ error: "action_inconnue", message: "action attendue: ping | pull | status | set" }, 400);
   } catch (e) {
     return json({ error: "shopify_err", message: String((e && (e as any).message) || e) }, 502);
   }
