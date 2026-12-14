@@ -891,13 +891,22 @@
         <div class="field" style="max-width:170px"><label>Téléphone *</label><input id="cfm-tel" type="text" placeholder="06…"></div>
       </div>
       <div class="row">
-        <div class="field" style="max-width:170px"><label>Ville</label><input id="cfm-ville" type="text"></div>
+        <div class="field" style="max-width:170px"><label>Ville</label><input id="cfm-ville" type="text" list="oz-cities-dl"><div id="cfm-ville-hint" style="font-size:11px;margin-top:2px"></div></div>
         <div class="field"><label>Adresse</label><input id="cfm-adr" type="text"></div>
+      </div>
+      <div class="row">
+        <div class="field" style="max-width:170px"><label>N° commande (Code suivi Ozone)</label><input id="cfm-oznum" type="text" placeholder="auto"></div>
+        <div class="field" style="max-width:150px"><label>Prix à encaisser (DH)</label><input id="cfm-prix" type="number" min="0" placeholder="0"></div>
       </div>
       <div class="row">
         <div class="field" style="max-width:150px"><label>Référence produit</label><input id="cfm-ref" type="text" list="bc-prod-dl" placeholder="🔍 stock…"></div>
         <div class="field"><label>Désignation</label><input id="cfm-des" type="text"></div>
         <div class="field" style="max-width:80px"><label>Qté</label><input id="cfm-qte" type="number" min="1" value="1"></div>
+      </div>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center;margin:4px 0 10px;font-size:13px">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cfm-open" checked> Ouvrir le colis</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cfm-fragile"> Fragile</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cfm-echange"> Échange</label>
       </div>
       <div class="field"><label>Note</label><input id="cfm-note" type="text" placeholder="optionnel"></div>
     </div>
@@ -3702,6 +3711,17 @@ function cfVilleSync(){
   else if(m){ if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ '+esc(m)+'</span>'; el.style.borderColor='#0b7a70'; }
   else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
 }
+/* même validation de ville pour la fenêtre « Commande manuelle / WhatsApp » */
+function cfmVilleSync(){
+  const el=document.getElementById('cfm-ville'), hint=document.getElementById('cfm-ville-hint'); if(!el) return;
+  const v=el.value.trim(); const m=ozCityMatch(v);
+  if(!v){ if(hint) hint.innerHTML=''; el.style.borderColor=''; return; }
+  if(m==='unknown'){ el.style.borderColor='';
+    if(hint){ if(ozCitiesLoading) hint.innerHTML='<span style="color:#64748b">⏳ chargement…</span>';
+      else hint.innerHTML='<span style="color:#b45309">⚠ villes non chargées — <a href="#" onclick="ozReload();return false" style="color:#1d4ed8">↻ recharger</a></span>'; } }
+  else if(m){ if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ '+esc(m)+'</span>'; el.style.borderColor='#0b7a70'; }
+  else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
+}
 function cfLineRefSync(i){
   const refEl=document.querySelector('#cr-lines [data-cl="ref"][data-i="'+i+'"]');
   const desEl=document.querySelector('#cr-lines [data-cl="des"][data-i="'+i+'"]');
@@ -4138,17 +4158,30 @@ try{
   { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
-  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; document.getElementById('cf-modal').classList.add('show'); };
+  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-oznum','cfm-prix','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; const op=document.getElementById('cfm-open'); if(op)op.checked=true; const fr=document.getElementById('cfm-fragile'); if(fr)fr.checked=false; const ec=document.getElementById('cfm-echange'); if(ec)ec.checked=false; const vh=document.getElementById('cfm-ville-hint'); if(vh)vh.innerHTML=''; try{loadOzCities();}catch(e){} document.getElementById('cf-modal').classList.add('show'); };
   document.getElementById('cfm-close').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
   document.getElementById('cfm-cancel').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
-  document.getElementById('cfm-parse').onclick=()=>{ const p=cfParseWhatsapp(document.getElementById('cfm-paste').value); const s=(i,v)=>{ if(v){const e=document.getElementById(i);if(e)e.value=v;} }; s('cfm-tel',p.tel); s('cfm-nom',p.nom); s('cfm-ville',p.ville); s('cfm-adr',p.adresse); if(!document.getElementById('cfm-note').value)document.getElementById('cfm-note').value=p.note; toast('Message analysé — vérifie les champs'); };
+  document.getElementById('cfm-parse').onclick=()=>{ const p=cfParseWhatsapp(document.getElementById('cfm-paste').value); const s=(i,v)=>{ if(v){const e=document.getElementById(i);if(e)e.value=v;} }; s('cfm-tel',p.tel); s('cfm-nom',p.nom); s('cfm-ville',p.ville); s('cfm-adr',p.adresse); if(!document.getElementById('cfm-note').value)document.getElementById('cfm-note').value=p.note; cfmVilleSync(); toast('Message analysé — vérifie les champs'); };
+  { const vel=document.getElementById('cfm-ville'); if(vel) vel.oninput=cfmVilleSync; }
+  { const ec=document.getElementById('cfm-echange'); if(ec) ec.onchange=()=>{ const noteEl=document.getElementById('cfm-note'); if(!noteEl) return;
+      if(ec.checked){ if(!/échange|echange/i.test(noteEl.value)){ noteEl.value=(noteEl.value.trim()?(noteEl.value.trim()+' · '):'')+'échange ()'; const pos=noteEl.value.lastIndexOf('(')+1; noteEl.focus(); try{noteEl.setSelectionRange(pos,pos);}catch(e){} } }
+      else noteEl.value=noteEl.value.replace(/\s*·?\s*(?:échange|echange)\s*\([^)]*\)\s*/i,'').trim();
+    }; }
   document.getElementById('cfm-save').onclick=()=>{
     const nom=document.getElementById('cfm-nom').value.trim(), tel=document.getElementById('cfm-tel').value.trim();
     if(!nom){ toast('Indique le nom',true); return; } if(!tel){ toast('Indique le téléphone',true); return; }
     const ref=document.getElementById('cfm-ref').value.trim(), des=document.getElementById('cfm-des').value.trim(), qte=parseInt(document.getElementById('cfm-qte').value)||1;
     const lignes=(ref||des)?[{ref:ref.toUpperCase(),des:des||ref,qte}]:[];
     const src=document.getElementById('cfm-paste').value.trim()?'whatsapp':'manuel';
-    confirms.unshift({id:uid(),source:src,extNum:'',date:todayISO(),client:{nom,tel,ville:document.getElementById('cfm-ville').value.trim(),adresse:document.getElementById('cfm-adr').value.trim(),note:document.getElementById('cfm-note').value.trim()},lignes,statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
+    const prixv=document.getElementById('cfm-prix').value.trim();
+    confirms.unshift({id:uid(),source:src,extNum:'',date:todayISO(),
+      client:{nom,tel,ville:document.getElementById('cfm-ville').value.trim(),adresse:document.getElementById('cfm-adr').value.trim(),note:document.getElementById('cfm-note').value.trim()},
+      lignes,statut:'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now(),
+      ozNum:document.getElementById('cfm-oznum').value.trim(),
+      prix:(prixv===''?'':(parseFloat(prixv)||0)),
+      ozOpen:document.getElementById('cfm-open').checked,
+      ozFragile:document.getElementById('cfm-fragile').checked,
+      echange:document.getElementById('cfm-echange').checked});
     cfSave(); document.getElementById('cf-modal').classList.remove('show'); renderConfirm(); toast('Commande ajoutée à la file');
   };
 }catch(e){}
