@@ -358,6 +358,7 @@
           <button class="btn btn-ghost btn-sm" id="cf-import">📥 Importer CSV Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-add">➕ Commande manuelle / WhatsApp</button>
           <button class="btn btn-primary btn-sm" id="cf-sendoz" title="Envoyer toutes les commandes confirmées (pas encore envoyées) à Ozone">📦 Envoyer à Ozone</button>
+          <button class="btn btn-ghost btn-sm" id="cf-markmanual" title="Marquer les commandes cochées comme déjà saisies dans Ozone à la main (ne pas renvoyer)">📦 Déjà chez Ozone (manuel)</button>
           <button class="btn btn-ghost btn-sm" id="cf-testshop" title="Tester la connexion Shopify (token)">🔌 Test Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-diagshop" title="Voir ce que Shopify renvoie pour une commande">🔎 Diag commande</button>
           <button class="btn btn-ghost btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone (CSV)">⬇ Export CSV</button>
@@ -3798,8 +3799,8 @@ function renderConfirm(){
     const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
     const prod=(c.lignes||[]).map(l=>`${l.qte}× ${esc(l.des||l.ref||'?')}`).join(', ');
     const src={shopify:'🛒 Shopify',whatsapp:'💬 WhatsApp',manuel:'✍ Manuel'}[c.source]||esc(c.source||'');
-    const sendable=(c.statut==='traite' && !c.ozSent);
-    const cbox=sendable?`<input type="checkbox" data-cfsel="${c.id}" ${cfSel.has(c.id)?'checked':''}>`:'';
+    const selectable=(!c.ozSent && !c.bonId && c.statut!=='annule');
+    const cbox=selectable?`<input type="checkbox" data-cfsel="${c.id}" ${cfSel.has(c.id)?'checked':''}>`:'';
     return `<tr data-cfrow="${c.id}" style="cursor:pointer">
       <td class="tcenter">${cbox}</td>
       <td style="white-space:nowrap;font-size:12px">${src}</td>
@@ -3807,12 +3808,12 @@ function renderConfirm(){
       <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
       <td>${esc(c.client.ville||'—')}</td>
       <td style="font-size:12px">${esc(prod)||'—'}</td>
-      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?' <span class="cmd-badge" style="background:#eef2ff;color:#0b7a70">📦 envoyé</span>':(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}</td>
+      <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?(' <span class="cmd-badge" style="background:'+(c.ozManual?'#f5f3ff':'#eef2ff')+';color:'+(c.ozManual?'#7c3aed':'#0b7a70')+'">📦 '+(c.ozManual?'Ozone (manuel)':'envoyé')+'</span>'):(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}</td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cfopen="${c.id}">Revoir</button></td>
     </tr>`;
   }).join('');
   tb.querySelectorAll('[data-cfsel]').forEach(cb=>cb.onclick=(e)=>{ e.stopPropagation(); if(cb.checked) cfSel.add(cb.dataset.cfsel); else cfSel.delete(cb.dataset.cfsel); });
-  { const sa=document.getElementById('cf-selall'); if(sa) sa.onclick=()=>{ const send=confirms.filter(c=>c.statut==='traite'&&!c.ozSent); if(sa.checked) send.forEach(c=>cfSel.add(c.id)); else send.forEach(c=>cfSel.delete(c.id)); renderConfirm(); }; }
+  { const sa=document.getElementById('cf-selall'); if(sa) sa.onclick=()=>{ const sel=cfList(cfFilter).filter(c=>!c.ozSent&&!c.bonId&&c.statut!=='annule'); if(sa.checked) sel.forEach(c=>cfSel.add(c.id)); else sel.forEach(c=>cfSel.delete(c.id)); renderConfirm(); }; }
   tb.querySelectorAll('[data-cfopen]').forEach(b=>b.onclick=(e)=>{ e.stopPropagation(); cfOpen(b.dataset.cfopen); });
   tb.querySelectorAll('[data-cfrow]').forEach(r=>r.onclick=()=>cfOpen(r.dataset.cfrow));
   // « Liste d'abord » : la liste par défaut, le détail s'ouvre seulement sur « Revoir »
@@ -3885,6 +3886,7 @@ function renderCfReview(){
       ${cfStatutBtn(c,'encours','● En cours','#1d4ed8')}
       ${cfStatutBtn(c,'traite','✓ Traité','#0b7a70')}
       ${cfStatutBtn(c,'annule','✕ Annulé','#b91c1c')}
+      ${(!c.ozSent && c.statut!=='annule')?'<button class="btn btn-sm" id="cr-ozmanual" style="background:#fff;color:#7c3aed;border:1px solid #7c3aed" title="Déjà saisie dans Ozone à la main — le système ne la renverra pas, mais elle entre dans le bon du jour">📦 Déjà chez Ozone (manuel)</button>':''}
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
     ${c.statut==='annule'?'<div style="margin-top:8px;font-size:12px;color:#b91c1c">🔒 Commande annulée — statut définitif (comme sur Shopify).</div>':(c.statut==='traite'?'<div style="margin-top:8px;font-size:12px;color:#0b7a70">🔒 Commande traitée — ne peut plus revenir « En cours » (comme sur Shopify).</div>':'')}
@@ -3914,7 +3916,36 @@ function renderCfReview(){
   document.getElementById('cr-st-traite').onclick=()=>cfMarkTraite(c.id);
   document.getElementById('cr-st-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
+  { const om=document.getElementById('cr-ozmanual'); if(om) om.onclick=()=>cfMarkOzoneManual(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
+}
+/* marque une commande comme DÉJÀ saisie dans Ozone à la main (ne pas renvoyer), mais à inclure dans le bon du jour */
+function cfMarkOzoneManual(id){
+  const c=cfFind(id); if(!c) return; if(cfCurrent===c.id) cfGrab(c);
+  if(c.ozSent){ toast('Déjà marquée envoyée',true); return; }
+  if(c.statut==='annule'){ toast('Commande annulée',true); return; }
+  const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
+  if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
+  if(!confirm('Marquer comme DÉJÀ saisie dans Ozone (manuel) ?\n\n• Le système ne la renverra PAS à Ozone\n• Elle entrera dans le bon du jour pour le décompte du stock')) return;
+  c.statut='traite'; c.statutMotif=''; c.confDate=c.confDate||todayISO();
+  c.ozSent=true; c.ozManual=true; c.ozError=''; if(!c.ozTracking) c.ozTracking=c.ozNum||'';
+  cfSave();
+  try{logAudit('modification','Déjà chez Ozone (manuel) · '+(c.extNum||c.client.nom||''));}catch(e){}
+  cfPushShopify(c,{status:'traite', note:c.client.note||''}); // Shopify → Traitée
+  toast('✅ Marquée « déjà chez Ozone (manuel) »'); renderConfirm(); try{renderHistorique();}catch(e){}
+}
+/* idem en lot sur les commandes cochées */
+function cfMarkManualSelected(){
+  const elig=confirms.filter(c=>cfSel.has(c.id) && !c.ozSent && !c.bonId && c.statut!=='annule' && (c.lignes||[]).some(l=>(l.ref||l.des)&&(+l.qte>0)));
+  if(!elig.length){ toast('Coche d\'abord des commandes à gauche',true); return; }
+  if(!confirm('Marquer '+elig.length+' commande(s) comme DÉJÀ chez Ozone (manuel) ?\n\n• Le système ne les renverra PAS à Ozone\n• Elles entreront dans le bon du jour pour le décompte')) return;
+  elig.forEach(c=>{ c.statut='traite'; c.statutMotif=''; c.confDate=c.confDate||todayISO();
+    c.ozSent=true; c.ozManual=true; c.ozError=''; if(!c.ozTracking) c.ozTracking=c.ozNum||'';
+    cfPushShopify(c,{status:'traite', note:c.client.note||''}); });
+  cfSel.clear(); cfSave();
+  try{logAudit('modification',elig.length+' commande(s) déjà chez Ozone (manuel)');}catch(e){}
+  renderConfirm(); try{renderHistorique();}catch(e){}
+  toast('✅ '+elig.length+' marquée(s) « déjà chez Ozone »');
 }
 function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
   if(!cfAllowed(c.statut,st)){ toast('Changement impossible depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
@@ -3945,6 +3976,7 @@ function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!
    pour qu'il soit visible AVANT l'envoi. Nouvelle/Annulé n'en consomment pas. Renvoie true si attribué. */
 function cfEnsureOzNum(c){
   if(!c || (c.ozNum||'').trim()) return false;
+  if(c.ozManual) return false;                       // déjà chez Ozone à la main → pas de n° du compteur
   if(c.statut!=='encours' && c.statut!=='traite') return false;
   const n=(settings.ozNext||'').trim(); if(!n) return false;
   c.ozNum=n; settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){}
@@ -3986,7 +4018,7 @@ function renderBonDuJour(){
     totDH+=(+c.prix||0);
     const prods=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0)); nLines+=prods.length;
     const prodTxt=prods.map(l=>`${l.qte}× ${esc(l.des||l.ref||'?')}`).join(', ');
-    const oz=c.ozSent?'<span class="cmd-badge" style="background:#eef2ff;color:#0b7a70">📦 envoyé</span>':(c.ozError?'<span class="cmd-badge" style="background:#fef2f2;color:#b91c1c" title="'+esc(c.ozError)+'">⚠ non envoyé</span>':'<span class="cmd-badge" style="background:#f1f5f9;color:#64748b">—</span>');
+    const oz=c.ozSent?('<span class="cmd-badge" style="background:'+(c.ozManual?'#f5f3ff':'#eef2ff')+';color:'+(c.ozManual?'#7c3aed':'#0b7a70')+'">📦 '+(c.ozManual?'Ozone (manuel)':'envoyé')+'</span>'):(c.ozError?'<span class="cmd-badge" style="background:#fef2f2;color:#b91c1c" title="'+esc(c.ozError)+'">⚠ non envoyé</span>':'<span class="cmd-badge" style="background:#f1f5f9;color:#64748b">—</span>');
     return `<tr>
       <td style="font-weight:600">${esc(c.ozNum||c.extNum||'—')}</td>
       <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.ville||'')}</div></td>
@@ -4261,6 +4293,7 @@ try{
   document.getElementById('cf-csv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{importShopifyCSV(String(rd.result));}catch(err){toast('Erreur lecture CSV',true);} e.target.value=''; }; rd.readAsText(f,'utf-8'); };
   document.getElementById('cf-export').onclick=cfExport;
   { const e=document.getElementById('cf-sendoz'); if(e) e.onclick=cfSendAllOzone; }
+  { const e=document.getElementById('cf-markmanual'); if(e) e.onclick=cfMarkManualSelected; }
   { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
   { const e=document.getElementById('cf-diagshop'); if(e) e.onclick=cfDiagShopify; }
   { const e=document.getElementById('cf-retour'); if(e) e.onclick=cfBackToList; }
