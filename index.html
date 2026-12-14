@@ -361,6 +361,7 @@
           <button class="btn btn-ghost btn-sm" id="cf-markmanual" title="Marquer les commandes cochées comme déjà saisies dans Ozone à la main (ne pas renvoyer)">📦 Déjà chez Ozone (manuel)</button>
           <button class="btn btn-ghost btn-sm" id="cf-testshop" title="Tester la connexion Shopify (token)">🔌 Test Shopify</button>
           <button class="btn btn-ghost btn-sm" id="cf-diagshop" title="Voir ce que Shopify renvoie pour une commande">🔎 Diag commande</button>
+          <button class="btn btn-ghost btn-sm" id="cf-renumber" title="Réattribuer des numéros Ozone séquentiels et propres aux commandes confirmées">🔢 Renuméroter</button>
           <button class="btn btn-ghost btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone (CSV)">⬇ Export CSV</button>
         </span>
       </div>
@@ -3782,6 +3783,21 @@ function cfOzSortKey(c){ const v=((c&&c.ozNum)||'').trim(); if(!v) return '￿';
   return '0'+m[1].toLowerCase()+m[2].padStart(12,'0')+m[3].toLowerCase(); }
 function cfList(st){ const q=(cfSearch||'').trim().toLowerCase();
   return confirms.filter(c=>(!st||c.statut===st)&&cfMatch(c,q)).sort((a,b)=>cfOzSortKey(a).localeCompare(cfOzSortKey(b))); }
+/* renumérote proprement les commandes confirmées (ordre des N° Shopify), de façon séquentielle et sans trou */
+function cfRenumber(){
+  const targets=confirms.filter(c=>(c.statut==='encours'||c.statut==='traite') && !c.ozManual && !c.bonId);
+  if(!targets.length){ toast('Aucune commande à renuméroter',true); return; }
+  const start=((prompt('Renuméroter '+targets.length+' commande(s) (En cours + Traité), dans l\'ordre de leurs N° Shopify.\n\nCommencer à quel numéro Ozone ?',(settings.ozNext||'26n279')))||'').trim();
+  if(!start) return;
+  if(!/\d/.test(start)){ toast('Numéro invalide (ex. 26n279)',true); return; }
+  if(!confirm('Attribuer '+start+', '+ozIncr(start)+', '+ozIncr(ozIncr(start))+'… à '+targets.length+' commande(s), dans l\'ordre de leurs N° Shopify ?\n\n(Les commandes « manuel » et celles déjà dans un bon ne sont pas touchées.)')) return;
+  const numExt=c=>{ const m=String(c.extNum||'').match(/(\d+)/); return m?parseInt(m[1],10):0; };
+  targets.sort((a,b)=>{ const d=numExt(a)-numExt(b); return d||((a.createdAt||0)-(b.createdAt||0)); });
+  let n=start; targets.forEach(c=>{ c.ozNum=n; n=ozIncr(n); });
+  settings.ozNext=n; try{save(KEY.set,settings);}catch(e){}
+  cfSave(); renderConfirm();
+  toast('✅ '+targets.length+' renumérotées — prochain numéro : '+n);
+}
 function cfFind(id){ return confirms.find(c=>c.id===id); }
 
 function renderConfirm(){
@@ -3828,7 +3844,6 @@ function renderConfirm(){
   if(detail) renderCfReview(); else cfCurrent=null;
 }
 function cfOpen(id){ cfCurrent=id;
-  if(cfEnsureOzNum(cfFind(id))) cfSave();
   document.getElementById('cf-review').style.display='block';
   { const lp=document.getElementById('cf-listpanel'); if(lp) lp.style.display='none'; }
   renderCfReview(); try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){} }
@@ -4299,6 +4314,7 @@ try{
   document.getElementById('cf-export').onclick=cfExport;
   { const e=document.getElementById('cf-sendoz'); if(e) e.onclick=cfSendAllOzone; }
   { const e=document.getElementById('cf-markmanual'); if(e) e.onclick=cfMarkManualSelected; }
+  { const e=document.getElementById('cf-renumber'); if(e) e.onclick=cfRenumber; }
   { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
   { const e=document.getElementById('cf-diagshop'); if(e) e.onclick=cfDiagShopify; }
   { const e=document.getElementById('cf-retour'); if(e) e.onclick=cfBackToList; }
