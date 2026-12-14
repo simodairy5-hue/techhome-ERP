@@ -4038,11 +4038,27 @@ function cfEnsureOzNum(c){
   return true;
 }
 /* marque Traité (statut uniquement) — l'envoi à Ozone se fait depuis l'onglet Traité */
+/* avertissements à vérifier AVANT de marquer Traité : 0 DH, produit inconnu, quantité/nombre inhabituels */
+function cfTraiteWarn(c){
+  const w=[];
+  if(!(+c.prix>0)) w.push('Prix à 0 DH (aucun prix à encaisser)');
+  const lines=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
+  if(!lines.length){ w.push('Aucun produit'); return w; }
+  const unk=lines.filter(l=>!(l.ref&&bcIsKnown(l.ref)));
+  if(unk.length) w.push('Produit non reconnu dans le stock : '+unk.map(l=>l.ref||l.des||'?').join(', '));
+  if(lines.length>1) w.push(lines.length+' produits différents dans la commande — le client les veut-il tous ?');
+  const multi=lines.filter(l=>(+l.qte||0)>1);
+  if(multi.length) w.push('Quantité > 1 : '+multi.map(l=>(+l.qte)+'× '+(l.des||l.ref||'?')).join(' · ')+' — vérifie que le client en veut vraiment plusieurs');
+  return w;
+}
 function cfMarkTraite(id){
   const c=cfFind(id); if(!c) return; cfGrab(c);
   if(c.statut!=='traite' && !cfAllowed(c.statut,'traite')){ toast('Impossible de traiter depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   const valid=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0));
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
+  // RAPPEL avant de traiter
+  const w=cfTraiteWarn(c);
+  if(w.length){ if(!confirm('⚠ À vérifier avant de traiter '+(c.extNum||c.ozNum||'')+' :\n\n'+w.map(x=>'• '+x).join('\n')+'\n\n[OK] = traiter quand même   ·   [Annuler] = corriger d\'abord')) return; }
   c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfEnsureOzNum(c); cfSave();
   try{logAudit('modification','Commande marquée Traité '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c,{status:'traite', note:c.client.note||''}); // → Shopify : Traitée + note
