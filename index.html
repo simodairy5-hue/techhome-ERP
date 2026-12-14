@@ -3836,7 +3836,7 @@ function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
   let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
   c.statut=st; c.statutMotif=motif; cfSave();
   try{logAudit('modification','Statut → '+((CF_STATUTS[st]||{}).label||st)+' · '+(c.extNum||c.client.nom||''));}catch(e){}
-  cfPushShopify(c, st==='annule'?{status:'annule', note:c.client.note||''}:{note:c.client.note||''}); // → Shopify
+  cfPushShopify(c, (st==='annule'||st==='encours')?{status:st, note:c.client.note||''}:{note:c.client.note||''}); // → Shopify
   toast('Statut : '+((CF_STATUTS[st]||{}).label||st)); renderConfirm();
 }
 function cfRappelComment(id){ const c=cfFind(id); if(!c) return; cfGrab(c);

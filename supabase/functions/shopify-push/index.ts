@@ -67,6 +67,19 @@ async function doFulfill(order: any) {
   return { fulfillment: d?.fulfillmentCreate?.fulfillment };
 }
 
+async function doReportProgress(order: any) {
+  const nodes = order.fulfillmentOrders?.nodes || [];
+  const open = nodes.filter((f: any) => f.status === "OPEN");
+  if (!open.length) return { skipped: nodes.some((f: any) => f.status === "IN_PROGRESS") ? "déjà en cours" : "aucun fulfillment order ouvert" };
+  const out: any[] = [];
+  for (const f of open) {
+    const d = await gql(`mutation($id:ID!){ fulfillmentOrderReportProgress(id:$id){ fulfillmentOrder{ id status } userErrors{ field message } } }`, { id: f.id });
+    const e = d?.fulfillmentOrderReportProgress?.userErrors || []; if (e.length) throw new Error("encours: " + JSON.stringify(e));
+    out.push(d?.fulfillmentOrderReportProgress?.fulfillmentOrder?.status);
+  }
+  return { status: out };
+}
+
 async function doCancel(orderId: string) {
   const d = await gql(`mutation($id:ID!){ orderCancel(orderId:$id, reason:OTHER, refund:false, restock:false, notifyCustomer:false){ job{ id } orderCancelUserErrors{ field message } } }`,
     { id: orderId });
@@ -110,7 +123,7 @@ Deno.serve(async (req) => {
       if (o.note != null) { await setNote(ord.id, String(o.note)); res.note = "ok"; }
       if (o.status === "traite") { res.fulfill = await doFulfill(ord); }
       else if (o.status === "annule") { if (!ord.cancelledAt) res.cancel = await doCancel(ord.id); else res.cancel = "déjà annulée"; }
-      // encours / attente : pas d'écriture fiable côté Shopify (IN_PROGRESS non pilotable par l'API)
+      else if (o.status === "encours") { res.encours = await doReportProgress(ord); } // Mark as in progress
       return json({ ok: true, ...res });
     }
 
