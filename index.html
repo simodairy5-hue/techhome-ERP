@@ -3913,7 +3913,7 @@ function renderCfReview(){
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
     ${c.statut==='annule'?'<div style="margin-top:8px;font-size:12px;color:#b91c1c">🔒 Commande annulée — statut définitif (comme sur Shopify).</div>':(c.statut==='traite'?'<div style="margin-top:8px;font-size:12px;color:#0b7a70">🔒 Commande traitée — ne peut plus revenir « En cours » (comme sur Shopify).</div>':'')}
-    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
+    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'. <button class="btn btn-ghost btn-sm" id="cr-applybon" style="margin-left:6px" title="Si tu as corrigé une quantité/produit, réapplique-le au bon et au stock">🔄 Mettre à jour le bon + stock</button></div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); }; });
@@ -3940,6 +3940,7 @@ function renderCfReview(){
   document.getElementById('cr-st-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
   { const om=document.getElementById('cr-ozmanual'); if(om) om.onclick=()=>cfMarkOzoneManual(c.id); }
+  { const ab=document.getElementById('cr-applybon'); if(ab) ab.onclick=()=>cfApplyToBon(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
 }
 /* marque une commande comme DÉJÀ saisie dans Ozone à la main (ne pas renvoyer), mais à inclure dans le bon du jour */
@@ -4087,6 +4088,32 @@ function validerBonDuJour(){
   renderConfirm(); renderHistorique();
   toast('Bon du jour N°'+bon.num+' créé — valide le décompte du stock');
   try{ stockDecompte(bon.id,'vente'); }catch(e){}
+}
+/* Réapplique les quantités/produits d'une commande (corrigés après coup) au bon où elle se trouve,
+   et met à jour le décompte de stock en conséquence. Corrige les erreurs de quantité. */
+function cfApplyToBon(id){
+  const c=cfFind(id); if(!c) return; if(cfCurrent===c.id){ cfGrab(c); }
+  if(!c.bonId){ toast('Cette commande n\'est pas dans un bon',true); return; }
+  const b=bons.find(z=>z.id===c.bonId); if(!b){ toast('Bon introuvable',true); return; }
+  const cmd=c.ozNum||c.extNum||'';
+  const orderLines=(c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0)).map(l=>({ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1}));
+  const others=(b.lignes||[]).filter(l=>String(l.cmd||'')!==String(cmd));
+  const mine=(b.lignes||[]).filter(l=>String(l.cmd||'')===String(cmd));
+  const beforeStr=JSON.stringify(mine.map(l=>[stockKey(l.ref),+l.qte||0]).sort());
+  const used=[]; const rebuilt=[];
+  orderLines.forEach(ol=>{
+    let mi=-1; for(let i=0;i<mine.length;i++){ if(used.indexOf(i)<0 && stockKey(mine[i].ref)===ol.ref){ mi=i; break; } }
+    if(mi>=0){ used.push(mi); mine[mi].qte=ol.qte; mine[mi].des=ol.des||mine[mi].des; rebuilt.push(mine[mi]); }
+    else rebuilt.push({lid:uid(),ref:ol.ref,des:ol.des,qte:ol.qte,cmd:cmd});
+  });
+  const afterStr=JSON.stringify(rebuilt.map(l=>[stockKey(l.ref),+l.qte||0]).sort());
+  if(beforeStr===afterStr){ toast('Le bon est déjà à jour pour cette commande'); return; }
+  b.lignes=others.concat(rebuilt);
+  if(b.stockDone){ syncBonStock(b); save(KEY.mouv,mouvements); save(KEY.stock,stock); }
+  save(KEY.bon,bons); cfSave();
+  try{logAudit('modification','Bon N°'+(b.num||'?')+' mis à jour depuis commande '+(c.extNum||cmd)+' (quantités)');}catch(e){}
+  renderConfirm(); try{renderBons();}catch(e){} try{renderStock();}catch(e){} try{renderHistorique();}catch(e){}
+  toast('✅ Bon et stock mis à jour');
 }
 /* ----- envoi du colis à Ozone (via la fonction serveur ozone-push) ----- */
 async function cfSendOzone(id,opts){
