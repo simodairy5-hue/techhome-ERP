@@ -963,6 +963,25 @@ async function cloudPull(){
     setCloudStatus(true); return true;
   }catch(e){ setCloudStatus(false); return false; }
 }
+/* Filet de sécurité : si le temps réel n'est pas activé (ou rate un évènement),
+   on va rechercher le bloc « confirms » dans le cloud et on l'applique s'il a changé.
+   Appelé périodiquement et au retour sur l'onglet — pour que le PC voie les
+   « En cours » faits depuis le téléphone même sans Realtime. */
+async function cloudSyncConfirms(){
+  if(!supa || !cloudReady || testMode) return;
+  if(Date.now()-(lastPush[KEY.conf]||0)<3500) return;   // on vient d'écrire : ne pas s'auto-écraser
+  try{
+    const {data,error}=await supa.from('crm_data').select('value').eq('key',KEY.conf).maybeSingle();
+    if(error||!data) return;
+    const cloudStr=JSON.stringify(data.value||[]);
+    if(cloudStr!==JSON.stringify(confirms)){
+      try{ localStorage.setItem(KEY.conf,cloudStr); }catch(e){}
+      confirms=JSON.parse(cloudStr);
+      try{renderConfirm();}catch(e){}
+      try{renderHistorique();}catch(e){}
+    }
+  }catch(e){}
+}
 function cloudSubscribe(){
   if(!supa) return;
   supa.channel('crm_data_rt')
@@ -4186,7 +4205,10 @@ try{
   };
 }catch(e){}
 /* rafraîchissement auto des commandes Shopify tant qu'on est sur l'onglet Confirmation */
-setInterval(()=>{ try{ const v=document.getElementById('view-confirmation'); if(v&&v.classList.contains('active')&&typeof cfSyncShopify==='function') cfSyncShopify(true); }catch(e){} }, 40000);
+setInterval(async ()=>{ try{ const v=document.getElementById('view-confirmation'); if(v&&v.classList.contains('active')){ await cloudSyncConfirms(); if(typeof cfSyncShopify==='function') cfSyncShopify(true); } }catch(e){} }, 40000);
+/* au retour sur l'onglet/la fenêtre : récupère tout de suite les changements des autres appareils */
+try{ document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ try{cloudSyncConfirms();}catch(e){} } });
+     window.addEventListener('focus',()=>{ try{cloudSyncConfirms();}catch(e){} }); }catch(e){}
 
 /* stock : dates par défaut (la migration tourne après la synchro cloud) */
 try{ document.getElementById('mv-jour').value=todayISO(); }catch(e){}
