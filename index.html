@@ -4282,6 +4282,29 @@ async function cfPullStatuses(){
   });
   return changed;
 }
+/* Rattrape les commandes présentes dans la boîte Shopify (shopify_inbox) mais ABSENTES de ce CRM —
+   même si un AUTRE appareil les a déjà marquées « importées ». Chaque appareil se reconstruit
+   ainsi tout seul depuis Shopify, sans dépendre de la synchro entre appareils. */
+async function cfBackfillShopify(){
+  if(!supa) return 0;
+  const since=new Date(Date.now()-5*24*3600*1000).toISOString();
+  let data=null;
+  try{ const r=await supa.from('shopify_inbox').select('order_number,payload,received_at').gte('received_at',since).order('received_at',{ascending:true}); if(r.error) return 0; data=r.data; }catch(e){ return 0; }
+  if(!Array.isArray(data)) return 0;
+  // dédupe : garder la dernière ligne par commande
+  const latest={}; data.forEach(r=>{ const o=r.payload; if(!o) return; const ext=o.extNum||r.order_number||''; if(ext) latest[ext]=r; });
+  const have=new Set(confirms.filter(c=>c.source==='shopify'&&c.extNum).map(c=>c.extNum));
+  let added=0;
+  Object.keys(latest).forEach(ext=>{ if(have.has(ext)) return; const o=latest[ext].payload; if(!o) return;
+    const mapped=cfMapShopifyStatus(o);
+    confirms.unshift({id:uid(),source:'shopify',extNum:ext,date:o.date||todayISO(),
+      client:o.client||{nom:'',tel:'',ville:'',adresse:'',note:''},lignes:o.lignes||[],
+      prix:(o.total!=null&&o.total!=='')?o.total:'', ozNum:'',
+      statut:mapped||'attente',statutMotif:'',bonId:null,canal:'ozone',createdAt:Date.now()});
+    have.add(ext); added++;
+  });
+  return added;
+}
 async function cfSyncShopify(silent){
   if(!supa){ if(!silent) toast('Hors ligne — synchro impossible',true); return; }
   try{
@@ -4308,6 +4331,9 @@ async function cfSyncShopify(silent){
       added++;
     });
     if(ids.length) await supa.from('shopify_inbox').update({imported:true}).in('order_id',ids);
+    // rattrape les commandes présentes dans Shopify mais absentes ici (importées par un autre appareil)
+    let back=0; try{ back=await cfBackfillShopify(); }catch(e){}
+    added+=back;
     // + remonte « In progress » (et Traité/Annulé) via l'API, que le webhook ne transmet pas
     let pulled=0; try{ pulled=await cfPullStatuses(); }catch(e){}
     updated+=pulled;
