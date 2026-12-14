@@ -378,7 +378,11 @@
     </div>
 
     <div class="panel">
-      <div class="panel-h">Toutes les commandes <span class="pill" id="cf-all-count"></span></div>
+      <div class="panel-h" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Toutes les commandes <span class="pill" id="cf-all-count"></span>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          <input id="cf-search" type="search" placeholder="🔍 Nom, N°, téléphone, ville…" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:230px">
+        </div>
+      </div>
       <div style="overflow:auto">
         <table class="data" id="cf-table">
           <thead><tr><th style="width:30px"><input type="checkbox" id="cf-selall" title="Tout sélectionner (Traité à envoyer)"></th><th>Source</th><th>N°</th><th>Client</th><th>Ville</th><th>Produits</th><th>Statut</th><th></th></tr></thead>
@@ -3667,7 +3671,7 @@ function cfStatutBtn(c,to,label,color){
   return '<button class="btn btn-sm" id="cr-st-'+to+'" style="'+style+'"'+dis+'>'+label+'</button>';
 }
 const CFINP='padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px';
-let cfFilter='attente', cfCurrent=null, cfSel=new Set();
+let cfFilter='attente', cfCurrent=null, cfSel=new Set(), cfSearch='';
 /* ---- villes Ozone (liste officielle, servie par la fonction ozone-push action:cities) ---- */
 let ozCities=[], ozCitiesErr='', ozCitiesLoading=false;
 function ozNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
@@ -3763,7 +3767,13 @@ function cfCreateLineProduct(i){
   try{renderBcProdList();}catch(e){} renderCfReview();
 }
 function cfSave(){ save(KEY.conf,confirms); }
-function cfList(st){ return confirms.filter(c=>!st||c.statut===st); }
+function cfMatch(c,q){
+  if(!q) return true;
+  const hay=[c.extNum,c.ozNum,c.client&&c.client.nom,c.client&&c.client.tel,ozPhone(c.client&&c.client.tel||''),c.client&&c.client.ville,c.client&&c.client.adresse,c.client&&c.client.note,
+    ...(c.lignes||[]).map(l=>l.ref),...(c.lignes||[]).map(l=>l.des)].join(' ').toLowerCase();
+  return q.split(/\s+/).filter(Boolean).every(t=>hay.includes(t));
+}
+function cfList(st){ const q=(cfSearch||'').trim().toLowerCase(); return confirms.filter(c=>(!st||c.statut===st)&&cfMatch(c,q)); }
 function cfFind(id){ return confirms.find(c=>c.id===id); }
 
 function renderConfirm(){
@@ -3779,7 +3789,8 @@ function renderConfirm(){
   fdiv.querySelectorAll('[data-cff]').forEach(b=>b.onclick=()=>{ cfFilter=b.dataset.cff; renderConfirm(); });
   const rows=cfList(cfFilter);
   document.getElementById('cf-all-count').textContent=rows.length;
-  document.getElementById('cf-empty').style.display=rows.length?'none':'block';
+  { const em=document.getElementById('cf-empty'); if(em){ em.style.display=rows.length?'none':'block';
+      em.textContent=(cfSearch&&cfSearch.trim())?('Aucun résultat pour « '+cfSearch.trim()+' ».'):'Aucune commande. Importe un CSV Shopify ou ajoute une commande manuelle.'; } }
   document.getElementById('cf-table').style.display=rows.length?'table':'none';
   tb.innerHTML=rows.map(c=>{
     const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
@@ -4177,6 +4188,7 @@ try{
   { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
+  { const se=document.getElementById('cf-search'); if(se){ se.value=cfSearch; let t=null; se.oninput=()=>{ cfSearch=se.value; clearTimeout(t); t=setTimeout(()=>{ renderConfirm(); const s=document.getElementById('cf-search'); if(s){ s.focus(); try{s.setSelectionRange(s.value.length,s.value.length);}catch(e){} } }, 180); }; } }
   document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-oznum','cfm-prix','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; const op=document.getElementById('cfm-open'); if(op)op.checked=true; const fr=document.getElementById('cfm-fragile'); if(fr)fr.checked=false; const ec=document.getElementById('cfm-echange'); if(ec)ec.checked=false; const vh=document.getElementById('cfm-ville-hint'); if(vh)vh.innerHTML=''; try{loadOzCities();}catch(e){} document.getElementById('cf-modal').classList.add('show'); };
   document.getElementById('cfm-close').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
   document.getElementById('cfm-cancel').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
