@@ -359,6 +359,7 @@
           <button class="btn btn-ghost btn-sm" id="cf-add">➕ Commande manuelle / WhatsApp</button>
           <button class="btn btn-primary btn-sm" id="cf-sendoz" title="Envoyer toutes les commandes confirmées (pas encore envoyées) à Ozone">📦 Envoyer à Ozone</button>
           <button class="btn btn-ghost btn-sm" id="cf-testshop" title="Tester la connexion Shopify (token)">🔌 Test Shopify</button>
+          <button class="btn btn-ghost btn-sm" id="cf-diagshop" title="Voir ce que Shopify renvoie pour une commande">🔎 Diag commande</button>
           <button class="btn btn-ghost btn-sm" id="cf-export" title="Exporter les commandes confirmées au format Ozone (CSV)">⬇ Export CSV</button>
         </span>
       </div>
@@ -4128,6 +4129,30 @@ async function cfShopifyPing(){
     else { const m=(payload&&(payload.message||payload.error))||(error&&error.message)||'erreur inconnue'; try{alert('Test Shopify — échec :\n\n'+m);}catch(e){} toast('Shopify : '+m,true); }
   }catch(e){ toast('Test Shopify échoué : '+String((e&&e.message)||e),true); }
 }
+/* Diagnostic : montre EXACTEMENT ce que Shopify renvoie pour une commande, et ce que le CRM en déduit */
+async function cfDiagShopify(){
+  if(!supa){ toast('Hors ligne',true); return; }
+  let n=prompt('Numéro de commande Shopify à vérifier (ex. #5175) :', (cfCurrent&&cfFind(cfCurrent)&&cfFind(cfCurrent).extNum)||'');
+  if(n==null) return; n=n.trim(); if(!n) return; if(n[0]!=='#') n='#'+n.replace(/^#*/,'');
+  toast('Lecture Shopify…');
+  try{
+    const {data,error}=await supa.functions.invoke('shopify-push',{body:{action:'status',orders:[n]}});
+    let payload=data; if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
+    if(!(payload&&payload.ok)){ const m=(payload&&(payload.message||payload.error))||(error&&error.message)||'erreur'; alert('Diag '+n+' — échec :\n\n'+m); return; }
+    const o=(payload.orders||[])[0];
+    if(!o){ alert('Diag '+n+' :\n\nCommande introuvable dans Shopify (ou hors des commandes récentes).'); return; }
+    const mapped=cfMapFulfillment(o.fulfillment,o.cancelled);
+    const c=confirms.find(x=>x.source==='shopify'&&x.extNum===n);
+    const crmNow=c?((CF_STATUTS[c.statut]||{}).label||c.statut):'(pas dans le CRM)';
+    const crmTarget=mapped?((CF_STATUTS[mapped]||{}).label||mapped):'(aucun changement forcé)';
+    const blocked=c&&(c.ozSent||c.bonId)?'\n\n⚠ Bloquée côté CRM (déjà envoyée à Ozone ou dans un bon) → non modifiée par la synchro.':'';
+    alert('Diag '+n+' :\n\n'
+      +'• Shopify fulfillment : '+(o.fulfillment||'—')+(o.cancelled?' (ANNULÉE)':'')+'\n'
+      +'• → statut CRM déduit : '+crmTarget+'\n'
+      +'• Statut CRM actuel : '+crmNow+'\n'
+      +'• Commentaire Shopify : '+((o.note||'').slice(0,120)||'—')+blocked);
+  }catch(e){ alert('Diag échoué : '+String((e&&e.message)||e)); }
+}
 /* CRM → Shopify : pousse un statut / commentaire sur la commande Shopify (fire-and-forget) */
 async function cfPushShopify(c, opts){
   opts=opts||{};
@@ -4218,6 +4243,7 @@ try{
   document.getElementById('cf-export').onclick=cfExport;
   { const e=document.getElementById('cf-sendoz'); if(e) e.onclick=cfSendAllOzone; }
   { const e=document.getElementById('cf-testshop'); if(e) e.onclick=cfShopifyPing; }
+  { const e=document.getElementById('cf-diagshop'); if(e) e.onclick=cfDiagShopify; }
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
   { const se=document.getElementById('cf-search'); if(se){ se.value=cfSearch; let t=null; se.oninput=()=>{ cfSearch=se.value; clearTimeout(t); t=setTimeout(()=>{ renderConfirm(); const s=document.getElementById('cf-search'); if(s){ s.focus(); try{s.setSelectionRange(s.value.length,s.value.length);}catch(e){} } }, 180); }; } }
