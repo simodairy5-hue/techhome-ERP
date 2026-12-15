@@ -991,8 +991,10 @@ function cfMergeArr(localArr, cloudArr){
   local.forEach(c=>{ if(c&&c.id && !ids.has(c.id)){ ids.add(c.id); merged.push(c); } }); // locales absentes du cloud
   return merged;
 }
+function cfIsEditing(){ const ae=document.activeElement; return !!(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT') && ae.closest && ae.closest('#cf-review')); }
 async function cloudSyncConfirms(){
   if(!supa || !cloudReady || testMode) return;
+  if(cfIsEditing()) return;                             // en train de modifier un champ : ne pas écraser
   if(Date.now()-(lastPush[KEY.conf]||0)<2000) return;   // on vient d'écrire : petite garde
   try{
     const {data,error}=await supa.from('crm_data').select('value').eq('key',KEY.conf).maybeSingle();
@@ -3941,22 +3943,22 @@ function renderCfReview(){
     ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'. <button class="btn btn-ghost btn-sm" id="cr-applybon" style="margin-left:6px" title="Si tu as corrigé une quantité/produit, réapplique-le au bon et au stock">🔄 Mettre à jour le bon + stock</button></div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
-  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); }; });
+  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); cfSave(); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); }; });
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
-  ['cr-open','cr-fragile'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); }; });
+  ['cr-open','cr-fragile'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); cfSave(); }; });
   { const ec=document.getElementById('cr-echange'); if(ec) ec.onchange=()=>{
       const noteEl=document.getElementById('cr-note');
       if(ec.checked){
         if(noteEl && !/échange|echange/i.test(noteEl.value)) noteEl.value=(noteEl.value.trim()?(noteEl.value.trim()+' · '):'')+'échange ()';
         if(noteEl){ const pos=noteEl.value.lastIndexOf('(')+1; noteEl.focus(); try{ noteEl.setSelectionRange(pos,pos); }catch(e){} }
       } else if(noteEl){ noteEl.value=noteEl.value.replace(/\s*·?\s*(?:échange|echange)\s*\([^)]*\)\s*/i,'').trim(); }
-      cfGrab(c);
+      cfGrab(c); cfSave();
     }; }
-  document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); });
+  document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); cfSave(); });
   document.querySelectorAll('#cr-lines [data-cl="ref"]').forEach(inp=>{ const i=+inp.dataset.i;
     inp.oninput=()=>cfLineRefSync(i,false);
-    inp.onchange=()=>{ cfLineRefSync(i,true); cfGrab(c); renderCfReview(); }; });
+    inp.onchange=()=>{ cfLineRefSync(i,true); cfGrab(c); cfSave(); renderCfReview(); }; });
   (c.lignes||[]).forEach((l,i)=>cfLineRefSync(i,false));
   document.querySelectorAll('[data-cldel]').forEach(b=>b.onclick=()=>{ cfGrab(c); c.lignes.splice(+b.dataset.cldel,1); cfSave(); renderCfReview(); });
   document.getElementById('cr-addline').onclick=()=>{ cfGrab(c); c.lignes.push({ref:'',des:'',qte:1}); cfSave(); renderCfReview(); };
@@ -4467,7 +4469,7 @@ try{
   };
 }catch(e){}
 /* rafraîchissement auto des commandes Shopify tant qu'on est sur l'onglet Confirmation */
-setInterval(async ()=>{ try{ const v=document.getElementById('view-confirmation'); if(v&&v.classList.contains('active')){ await cloudSyncConfirms(); if(typeof cfSyncShopify==='function') cfSyncShopify(true); } }catch(e){} }, 40000);
+setInterval(async ()=>{ try{ if(cfIsEditing()) return; const v=document.getElementById('view-confirmation'); if(v&&v.classList.contains('active')){ await cloudSyncConfirms(); if(!cfIsEditing() && typeof cfSyncShopify==='function') cfSyncShopify(true); } }catch(e){} }, 40000);
 /* au retour sur l'onglet/la fenêtre : récupère tout de suite les changements des autres appareils */
 try{ document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ try{cloudSyncConfirms();}catch(e){} } });
      window.addEventListener('focus',()=>{ try{cloudSyncConfirms();}catch(e){} }); }catch(e){}
