@@ -958,9 +958,30 @@ function save(k,v){
 function cloudPush(k,v){
   if(!supa || !cloudReady) return;   // sécurité : jamais d'écriture avant d'avoir chargé les données en ligne
   lastPush[k]=Date.now();
+  if(k===KEY.conf){ scheduleConfReconcile(); return; }   // commandes : fusion-avant-envoi (anti-écrasement)
   supa.from('crm_data').upsert({key:k,value:v,updated_at:new Date().toISOString()})
     .then(({error})=>{ setCloudStatus(!error); })
     .catch(()=>setCloudStatus(false));
+}
+/* Commandes : avant d'écrire dans le cloud, on relit le cloud et on fusionne (par updatedAt),
+   puis on écrit la fusion. Ainsi un appareil n'écrase JAMAIS les commandes modifiées par l'autre. */
+let _confReconTimer=null, _confReconAgain=false, _confReconBusy=false;
+function scheduleConfReconcile(){ if(_confReconBusy){ _confReconAgain=true; return; } clearTimeout(_confReconTimer); _confReconTimer=setTimeout(reconcileConfirms, 600); }
+async function reconcileConfirms(){
+  if(!supa || !cloudReady || testMode) return;
+  _confReconBusy=true;
+  try{
+    const {data,error}=await supa.from('crm_data').select('value').eq('key',KEY.conf).maybeSingle();
+    const cloudArr=(!error&&data&&Array.isArray(data.value))?data.value:[];
+    const merged=cfMergeArr(confirms, cloudArr);
+    confirms=merged; try{ localStorage.setItem(KEY.conf, JSON.stringify(merged)); }catch(e){}
+    lastPush[KEY.conf]=Date.now();
+    const up=await supa.from('crm_data').upsert({key:KEY.conf,value:merged,updated_at:new Date().toISOString()});
+    setCloudStatus(!up.error);
+    if(!cfIsEditing()){ try{renderConfirm();}catch(e){} try{renderHistorique();}catch(e){} }
+  }catch(e){ setCloudStatus(false); }
+  _confReconBusy=false;
+  if(_confReconAgain){ _confReconAgain=false; scheduleConfReconcile(); }
 }
 async function cloudPull(){
   if(!supa) return false;
@@ -986,10 +1007,13 @@ async function cloudPull(){
 function cfMergeArr(localArr, cloudArr){
   const local=Array.isArray(localArr)?localArr:[];
   const cloud=Array.isArray(cloudArr)?cloudArr:[];
-  const ids=new Set(); const merged=[];
-  cloud.forEach(c=>{ if(c&&c.id && !ids.has(c.id)){ ids.add(c.id); merged.push(c); } });
-  local.forEach(c=>{ if(c&&c.id && !ids.has(c.id)){ ids.add(c.id); merged.push(c); } }); // locales absentes du cloud
-  return merged;
+  const map={}; const order=[];
+  const take=(c)=>{ if(!c||!c.id) return; const ex=map[c.id];
+    if(!ex){ map[c.id]=c; order.push(c.id); }
+    else if((+c.updatedAt||0) > (+ex.updatedAt||0)) map[c.id]=c; };   // la version la + récemment modifiée gagne
+  cloud.forEach(take);            // cloud d'abord
+  local.forEach(take);            // puis local (gagne seulement si updatedAt plus récent)
+  return order.map(id=>map[id]);
 }
 function cfIsEditing(){ const ae=document.activeElement; return !!(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT') && ae.closest && ae.closest('#cf-review')); }
 async function cloudSyncConfirms(){
@@ -3889,6 +3913,7 @@ function cfGrab(c){
     const fr=document.getElementById('cr-fragile'); if(fr) c.ozFragile=fr.checked;
     const ec=document.getElementById('cr-echange'); if(ec) c.echange=ec.checked; }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>{ const i=+inp.dataset.i,f=inp.dataset.cl; if(!c.lignes[i])return; if(f==='qte')c.lignes[i].qte=parseInt(inp.value)||1; else c.lignes[i][f]=inp.value.trim(); });
+  c.updatedAt=Date.now();   // horodate la modif → gagne sur la version de l'autre appareil
   cfSave();
 }
 function renderCfReview(){
@@ -3979,7 +4004,7 @@ function cfMarkOzoneManual(id){
   if(!valid.length){ toast('Ajoute au moins un produit',true); return; }
   if(!confirm('Marquer comme DÉJÀ saisie dans Ozone (manuel) ?\n\n• Le système ne la renverra PAS à Ozone\n• Elle entrera dans le bon du jour pour le décompte du stock')) return;
   c.statut='traite'; c.statutMotif=''; c.confDate=c.confDate||todayISO();
-  c.ozSent=true; c.ozManual=true; c.ozError=''; if(!c.ozTracking) c.ozTracking=c.ozNum||'';
+  c.ozSent=true; c.ozManual=true; c.ozError=''; c.updatedAt=Date.now(); if(!c.ozTracking) c.ozTracking=c.ozNum||'';
   cfSave();
   try{logAudit('modification','Déjà chez Ozone (manuel) · '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c,{status:'traite', note:c.client.note||''}); // Shopify → Traitée
@@ -3991,7 +4016,7 @@ function cfMarkManualSelected(){
   if(!elig.length){ toast('Coche d\'abord des commandes à gauche',true); return; }
   if(!confirm('Marquer '+elig.length+' commande(s) comme DÉJÀ chez Ozone (manuel) ?\n\n• Le système ne les renverra PAS à Ozone\n• Elles entreront dans le bon du jour pour le décompte')) return;
   elig.forEach(c=>{ c.statut='traite'; c.statutMotif=''; c.confDate=c.confDate||todayISO();
-    c.ozSent=true; c.ozManual=true; c.ozError=''; if(!c.ozTracking) c.ozTracking=c.ozNum||'';
+    c.ozSent=true; c.ozManual=true; c.ozError=''; c.updatedAt=Date.now(); if(!c.ozTracking) c.ozTracking=c.ozNum||'';
     cfPushShopify(c,{status:'traite', note:c.client.note||''}); });
   cfSel.clear(); cfSave();
   try{logAudit('modification',elig.length+' commande(s) déjà chez Ozone (manuel)');}catch(e){}
@@ -4002,7 +4027,7 @@ function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
   if(!cfAllowed(c.statut,st)){ toast('Changement impossible depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   if(c.ozSent && st!=='traite'){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nChanger le statut ne le supprime PAS chez Ozone — pense à le gérer là-bas.\n\nContinuer ?')) return; }
   let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
-  c.statut=st; c.statutMotif=motif; cfEnsureOzNum(c); cfSave();
+  c.statut=st; c.statutMotif=motif; c.updatedAt=Date.now(); cfEnsureOzNum(c); cfSave();
   try{logAudit('modification','Statut → '+((CF_STATUTS[st]||{}).label||st)+' · '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c, (st==='annule'||st==='encours')?{status:st, note:c.client.note||''}:{note:c.client.note||''}); // → Shopify
   toast('Statut : '+((CF_STATUTS[st]||{}).label||st)); renderConfirm();
@@ -4036,7 +4061,7 @@ function cfEnsureOzNum(c){
   if(c.ozManual) return false;                       // déjà chez Ozone à la main → pas de n° auto
   if(c.statut!=='encours' && c.statut!=='traite') return false;
   const n=cfNextOzNum(); if(!n) return false;
-  c.ozNum=n; settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){}
+  c.ozNum=n; c.updatedAt=Date.now(); settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){}
   return true;
 }
 /* marque Traité (statut uniquement) — l'envoi à Ozone se fait depuis l'onglet Traité */
@@ -4061,7 +4086,7 @@ function cfMarkTraite(id){
   // RAPPEL avant de traiter
   const w=cfTraiteWarn(c);
   if(w.length){ if(!confirm('⚠ À vérifier avant de traiter '+(c.extNum||c.ozNum||'')+' :\n\n'+w.map(x=>'• '+x).join('\n')+'\n\n[OK] = traiter quand même   ·   [Annuler] = corriger d\'abord')) return; }
-  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); cfEnsureOzNum(c); cfSave();
+  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); c.updatedAt=Date.now(); cfEnsureOzNum(c); cfSave();
   try{logAudit('modification','Commande marquée Traité '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c,{status:'traite', note:c.client.note||''}); // → Shopify : Traitée + note
   toast('Marquée Traité ✓ — à envoyer à Ozone depuis l\'onglet Traité'); renderConfirm(); try{renderHistorique();}catch(e){}
@@ -4206,7 +4231,7 @@ async function cfSendOzone(id,opts){
     if(error){ try{ payload=await error.context.json(); }catch(_){ payload=null; } }
     c.ozSending=false;
     if(payload&&payload.ok){
-      c.ozSent=true; c.ozTracking=payload.tracking||c.ozNum||''; c.ozError=''; c.statut='traite';
+      c.ozSent=true; c.ozTracking=payload.tracking||c.ozNum||''; c.ozError=''; c.statut='traite'; c.updatedAt=Date.now();
       cfSave(); try{logAudit('creation','Colis Ozone créé '+(c.ozTracking||'')+' · '+(c.client.nom||''));}catch(e){}
       if(!opts.batch) toast('📦 Colis créé chez Ozone ✓'+(payload.tracking?(' — '+payload.tracking):''));
     }else{
