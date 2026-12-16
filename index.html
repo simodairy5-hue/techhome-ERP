@@ -973,7 +973,7 @@ async function reconcileConfirms(){
   try{
     const {data,error}=await supa.from('crm_data').select('value').eq('key',KEY.conf).maybeSingle();
     const cloudArr=(!error&&data&&Array.isArray(data.value))?data.value:[];
-    const merged=cfMergeArr(confirms, cloudArr);
+    const merged=cfMergeArr(confirms, cloudArr, true);   // envoi : le local assère son état (gagne les égalités)
     confirms=merged; try{ localStorage.setItem(KEY.conf, JSON.stringify(merged)); }catch(e){}
     lastPush[KEY.conf]=Date.now();
     const up=await supa.from('crm_data').upsert({key:KEY.conf,value:merged,updated_at:new Date().toISOString()});
@@ -1004,15 +1004,16 @@ async function cloudPull(){
 /* FUSION (union) des commandes : le cloud fait foi pour les commandes communes,
    MAIS on garde les commandes locales que le cloud n'a pas (sinon un appareil
    efface les commandes importées par l'autre → d'où des commandes qui manquent). */
-function cfMergeArr(localArr, cloudArr){
+function cfMergeArr(localArr, cloudArr, localWins){
   const local=Array.isArray(localArr)?localArr:[];
   const cloud=Array.isArray(cloudArr)?cloudArr:[];
   const map={}; const order=[];
-  const take=(c)=>{ if(!c||!c.id) return; const ex=map[c.id];
-    if(!ex){ map[c.id]=c; order.push(c.id); }
-    else if((+c.updatedAt||0) > (+ex.updatedAt||0)) map[c.id]=c; };   // la version la + récemment modifiée gagne
-  cloud.forEach(take);            // cloud d'abord
-  local.forEach(take);            // puis local (gagne seulement si updatedAt plus récent)
+  const take=(c,isLocal)=>{ if(!c||!c.id) return; const ex=map[c.id];
+    if(!ex){ map[c.id]=c; order.push(c.id); return; }
+    const a=+c.updatedAt||0, b=+ex.updatedAt||0;
+    if(a>b || (isLocal && localWins && a===b)) map[c.id]=c; };   // la version la + récente gagne (local gagne les égalités à l'envoi)
+  cloud.forEach(c=>take(c,false));   // cloud d'abord
+  local.forEach(c=>take(c,true));    // puis local
   return order.map(id=>map[id]);
 }
 function cfIsEditing(){ const ae=document.activeElement; return !!(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT') && ae.closest && ae.closest('#cf-review')); }
@@ -1768,7 +1769,7 @@ function renderHistorique(){
   tb.querySelectorAll('[data-arch]').forEach(btn=>btn.onclick=()=>archiveBon(btn.dataset.arch));
   tb.querySelectorAll('[data-unarch]').forEach(btn=>btn.onclick=()=>archiveBon(btn.dataset.unarch,false));
   tb.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
-    if(confirm('Supprimer ce bon ?')){ const x=bons.find(z=>z.id===b.dataset.del); if(x&&x.stockDone){ mouvements=mouvements.filter(m=>m.cmdId!==x.id); save(KEY.mouv,mouvements); } bons=bons.filter(z=>z.id!==b.dataset.del); save(KEY.bon,bons); renderHistorique(); try{renderStock();}catch(e){} toast('Bon supprimé'); }
+    if(confirm('Supprimer ce bon ?')){ const x=bons.find(z=>z.id===b.dataset.del); if(x){ if(x.stockDone){ mouvements=mouvements.filter(m=>m.cmdId!==x.id); save(KEY.mouv,mouvements); } let rel=0; confirms.forEach(c=>{ if(c.bonId===x.id){ c.bonId=null; c.updatedAt=Date.now(); rel++; } }); if(rel){ cfSave(); } } bons=bons.filter(z=>z.id!==b.dataset.del); save(KEY.bon,bons); renderConfirm(); try{renderBonDuJour();}catch(e){} renderHistorique(); try{renderStock();}catch(e){} toast('Bon supprimé'); }
   });
 }
 /* réconcilie les sorties du stock avec les lignes du bon — idempotent (jamais de double décompte) */
@@ -3145,16 +3146,10 @@ function renderStock(){
       <td class="tcenter" style="color:#b91c1c;font-weight:600">${S}</td>
       <td class="tcenter"><span class="cmd-badge">${R}</span></td>
       <td class="tright" style="white-space:nowrap">
-        <input type="number" min="1" value="1" data-qty="${esc(s.ref)}" style="width:56px;padding:5px;text-align:center;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
-        <button class="btn btn-ghost btn-sm" data-in="${esc(s.ref)}" title="Entrée">+ Entrée</button>
-        <button class="btn btn-ghost btn-sm" data-out="${esc(s.ref)}" title="Sortie">− Sortie</button>
         <button class="btn btn-ghost btn-sm" data-link="${esc(s.ref)}" title="Relier à un autre produit">🔗</button>
         <button class="btn btn-ghost btn-sm" data-edit="${esc(s.ref)}" title="Modifier réf/désignation">✏️</button>
         <button class="btn btn-danger btn-sm" data-del="${esc(s.ref)}">Suppr.</button>
       </td></tr>`;}).join('');
-  const qtyOf=ref=>{ const el=tb.querySelector(`[data-qty="${CSS.escape(ref)}"]`); return el?el.value:1; };
-  tb.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>stkMove(b.dataset.in,'entree',qtyOf(b.dataset.in)));
-  tb.querySelectorAll('[data-out]').forEach(b=>b.onclick=()=>stkMove(b.dataset.out,'sortie',qtyOf(b.dataset.out)));
   tb.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{ stkLinking=null; stkEditing=stockKey(b.dataset.edit); renderStock(); });
   tb.querySelectorAll('[data-editcancel]').forEach(b=>b.onclick=()=>{ stkEditing=null; renderStock(); });
   tb.querySelectorAll('[data-editsave]').forEach(b=>b.onclick=()=>{ const tr=b.closest('tr'); stkEdit(b.dataset.editsave, tr.querySelector('.stk-eref').value.trim(), tr.querySelector('.stk-edes').value.trim()); });
@@ -4166,10 +4161,10 @@ function validerBonDuJour(){
   const bon={ id:uid(), createdAt:Date.now(), num:nextBonNum(canal,date), canal, date, rep:settings.rep||'',
     client:{nom:'Commandes du jour',prenom:'',tel:'',ville:'',note:frDate(date),code:''}, lignes, total };
   bons.unshift(bon); bumpBonSeq(bon.canal,bon.num,bon.date);
-  list.forEach(c=>{ c.bonId=bon.id; });
+  list.forEach(c=>{ c.bonId=bon.id; c.updatedAt=Date.now(); });
   save(KEY.bon,bons); cfSave();
   try{logAudit('creation','Bon du jour N°'+bon.num+' créé ('+list.length+' commande(s))');}catch(e){}
-  renderConfirm(); renderHistorique();
+  renderConfirm(); try{renderBonDuJour();}catch(e){} renderHistorique();
   toast('Bon du jour N°'+bon.num+' créé — valide le décompte du stock');
   try{ stockDecompte(bon.id,'vente'); }catch(e){}
 }
