@@ -3221,7 +3221,7 @@ function renderMouvements(){
         <td><b>${esc(m.ref)}</b> <span style="color:var(--muted);font-size:11px">${esc(m.des||'')}</span></td>
         <td class="tcenter">${badge}</td>${qcell}
         <td style="font-size:12px;color:var(--muted)">${mvOrigin(m)}</td>
-        <td class="tright"><button class="line-x" data-mvd="${m.id}" title="Supprimer">×</button></td>
+        <td class="tright"></td>
       </tr>`;
     } else {
       const open=mvExpanded.has(g.key);
@@ -3234,7 +3234,7 @@ function renderMouvements(){
         <td><span style="display:inline-block;width:14px;color:var(--muted)">${open?'▾':'▸'}</span><b>${label}</b></td>
         <td class="tcenter">${badge}</td>${qcell}
         <td style="font-size:12px;color:var(--muted)">${mvOrigin(g.first)}</td>
-        <td class="tright"><button class="line-x" data-grpdel="${g.key}" title="Supprimer tout le document">×</button></td>
+        <td class="tright"></td>
       </tr>`;
       if(open){
         if(mvDetailView==='prod'){
@@ -3251,7 +3251,7 @@ function renderMouvements(){
             if(popen){ pr.cmds.forEach(m=>{ html+=`<tr style="background:#fcfdff"><td></td>
               <td style="padding-left:50px;font-size:11px;color:var(--muted)">N° ${esc(m.cmd||'—')}</td><td></td>
               <td class="tcenter" style="font-size:11px;color:${e2?'#0b7a70':'#b91c1c'}">${e2?'+':'−'}${m.qte}</td><td></td>
-              <td class="tright"><button class="line-x" data-mvd="${m.id}" title="Supprimer">×</button></td></tr>`; }); }
+              <td class="tright"></td></tr>`; }); }
           });
         } else {
           g.lines.forEach(m=>{
@@ -3260,7 +3260,7 @@ function renderMouvements(){
               <td></td>
               <td class="tcenter" style="font-weight:600;color:${e2?'#0b7a70':'#b91c1c'}">${e2?'+':'−'}${m.qte}</td>
               <td style="font-size:11px;color:var(--muted)">${esc(m.cmd?('N° '+m.cmd):(m.note||''))}</td>
-              <td class="tright"><button class="line-x" data-mvd="${m.id}" title="Supprimer cette ligne">×</button></td>
+              <td class="tright"></td>
             </tr>`; });
         }
       }
@@ -3269,12 +3269,7 @@ function renderMouvements(){
   tb.innerHTML=html;
   tb.querySelectorAll('.mv-grp').forEach(row=>row.onclick=e=>{ if(e.target.closest('[data-grpdel]'))return; const k=row.dataset.grp; if(mvExpanded.has(k))mvExpanded.delete(k); else mvExpanded.add(k); renderMouvements(); });
   tb.querySelectorAll('.mv-sub').forEach(row=>row.onclick=e=>{ if(e.target.closest('[data-mvd]'))return; const k=row.dataset.sub; if(mvExpandedProd.has(k))mvExpandedProd.delete(k); else mvExpandedProd.add(k); renderMouvements(); });
-  tb.querySelectorAll('[data-grpdel]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const k=b.dataset.grpdel; const grpMv=mouvements.filter(m=>m.cmdId===k); const c=commandes.find(x=>x.id===k);
-    if(!confirm('Supprimer ce document ('+grpMv.length+' ligne(s)) et annuler son effet sur le stock ?')) return;
-    mouvements=mouvements.filter(m=>m.cmdId!==k); if(c) commandes=commandes.filter(x=>x.id!==k);
-    save(KEY.mouv,mouvements); if(c) save(KEY.cmd,commandes);
-    logAudit('suppression','Document supprimé depuis le journal — '+grpMv.length+' mouvement(s)'); renderStock(); try{renderBcList();}catch(e){} });
-  tb.querySelectorAll('[data-mvd]').forEach(b=>b.onclick=()=>{ if(confirm('Supprimer ce mouvement ? (le reste sera recalculé)')){ const m=mouvements.find(x=>x.id===b.dataset.mvd); mouvements=mouvements.filter(x=>x.id!==b.dataset.mvd); save(KEY.mouv,mouvements); if(m) logAudit('suppression','Mouvement supprimé — '+m.ref+' '+(m.type==='entree'?'+':'−')+m.qte+' du '+frDate(m.date)); renderStock(); } });
+  /* Suppression désactivée ici — on ne supprime un mouvement que depuis le bon (onglet Bons), pour garder une trace. */
 }
 document.getElementById('mv-filter').addEventListener('change',renderMouvements);
 ['mv-ftype','mv-from','mv-to','mv-detail'].forEach(id=>document.getElementById(id).addEventListener('change',renderMouvements));
