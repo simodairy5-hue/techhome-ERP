@@ -3893,6 +3893,7 @@ function renderConfirm(){
   if(detail) renderCfReview(); else cfCurrent=null;
 }
 function cfOpen(id){ cfCurrent=id;
+  { const c=cfFind(id); if(c && cfEnsureOzNum(c)) cfSave(); }   // attribue le N° Ozone si la commande confirmée n'en a pas
   document.getElementById('cf-review').style.display='block';
   { const lp=document.getElementById('cf-listpanel'); if(lp) lp.style.display='none'; }
   renderCfReview(); try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){} }
