@@ -3893,7 +3893,6 @@ function renderConfirm(){
   if(detail) renderCfReview(); else cfCurrent=null;
 }
 function cfOpen(id){ cfCurrent=id;
-  { const c=cfFind(id); if(c && cfEnsureOzNum(c)) cfSave(); }   // attribue le N° Ozone si la commande confirmée n'en a pas
   document.getElementById('cf-review').style.display='block';
   { const lp=document.getElementById('cf-listpanel'); if(lp) lp.style.display='none'; }
   renderCfReview(); try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){} }
@@ -3970,7 +3969,7 @@ function renderCfReview(){
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); cfSave(); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); }; });
-  { const fb=document.getElementById('cr-oznum-fill'); if(fb) fb.onclick=()=>{ const el=document.getElementById('cr-oznum'); const n=cfNextOzNum(); if(el){ el.value=n; } c.ozNum=n; c.updatedAt=Date.now(); settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){} cfSave(); toast('N° '+n+' attribué'); renderConfirm(); }; }
+  { const fb=document.getElementById('cr-oznum-fill'); if(fb) fb.onclick=()=>{ cfGrab(c); if((c.ozNum||'').trim()){ toast('Déjà un numéro : '+c.ozNum); return; } const n=cfNextOzNum(); c.ozNum=n; c.updatedAt=Date.now(); settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){} cfSave(); toast('N° '+n+' attribué'); renderConfirm(); }; }
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
   ['cr-open','cr-fragile'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); cfSave(); }; });
@@ -4029,7 +4028,7 @@ function cfSetStatut(id,st){ const c=cfFind(id); if(!c)return; cfGrab(c);
   if(!cfAllowed(c.statut,st)){ toast('Changement impossible depuis « '+((CF_STATUTS[c.statut]||{}).label||c.statut)+' » (verrouillé comme sur Shopify)',true); return; }
   if(c.ozSent && st!=='traite'){ if(!confirm('Un colis a déjà été créé chez Ozone'+(c.ozTracking?(' (N° '+c.ozTracking+')'):'')+'.\nChanger le statut ne le supprime PAS chez Ozone — pense à le gérer là-bas.\n\nContinuer ?')) return; }
   let motif=''; if(st==='annule')motif=prompt('Motif de l\'annulation (optionnel) :')||'';
-  c.statut=st; c.statutMotif=motif; c.updatedAt=Date.now(); cfEnsureOzNum(c); cfSave();
+  c.statut=st; c.statutMotif=motif; c.updatedAt=Date.now(); cfSave();
   try{logAudit('modification','Statut → '+((CF_STATUTS[st]||{}).label||st)+' · '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c, (st==='annule'||st==='encours')?{status:st, note:c.client.note||''}:{note:c.client.note||''}); // → Shopify
   toast('Statut : '+((CF_STATUTS[st]||{}).label||st)); renderConfirm();
@@ -4088,7 +4087,7 @@ function cfMarkTraite(id){
   // RAPPEL avant de traiter
   const w=cfTraiteWarn(c);
   if(w.length){ if(!confirm('⚠ À vérifier avant de traiter '+(c.extNum||c.ozNum||'')+' :\n\n'+w.map(x=>'• '+x).join('\n')+'\n\n[OK] = traiter quand même   ·   [Annuler] = corriger d\'abord')) return; }
-  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); c.updatedAt=Date.now(); cfEnsureOzNum(c); cfSave();
+  c.statut='traite'; c.statutMotif=''; c.confDate=todayISO(); c.updatedAt=Date.now(); cfSave();
   try{logAudit('modification','Commande marquée Traité '+(c.extNum||c.client.nom||''));}catch(e){}
   cfPushShopify(c,{status:'traite', note:c.client.note||''}); // → Shopify : Traitée + note
   toast('Marquée Traité ✓ — à envoyer à Ozone depuis l\'onglet Traité'); renderConfirm(); try{renderHistorique();}catch(e){}
@@ -4214,7 +4213,7 @@ async function cfSendOzone(id,opts){
   if(vmatch===false){ if(opts.batch){ c.ozError='Ville inconnue chez Ozone'; cfSave(); } else toast('Ville inconnue chez Ozone — corrige-la',true); return; }
   if(typeof vmatch==='string') c.client.ville=vmatch;
   // N° commande Ozone : assigne le prochain du compteur si vide, et avance le compteur
-  if(!(c.ozNum||'').trim()){ const n=(settings.ozNext||'').trim(); if(n){ c.ozNum=n; settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){} } }
+  if(!(c.ozNum||'').trim()){ const n=cfNextOzNum(); if(n){ c.ozNum=n; c.updatedAt=Date.now(); settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){} } }
   const body={
     trackingNumber:(c.ozNum||'').trim(),
     nom:c.client.nom||'', tel:ozPhone(c.client.tel)||c.client.tel||'',
