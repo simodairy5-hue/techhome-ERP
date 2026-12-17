@@ -1352,8 +1352,9 @@ function seqFromBons(canal,y){
 function nextBonNum(canal,dateISO){
   const c=CANAUX[canal]; if(!c) return '';
   const y=yy2(dateISO);
-  const fromSeq=+((settings.bonSeq&&settings.bonSeq[canal]&&settings.bonSeq[canal][y])||0);
-  const last=Math.max(fromSeq, seqFromBons(canal,y));
+  // Se base uniquement sur le DERNIER numéro de bon réellement existant (+1),
+  // jamais sur un compteur qui pourrait dériver (évite les sauts de numéro).
+  const last=seqFromBons(canal,y);
   return c.prefix+pad2(last+1)+'.'+y;
 }
 function bumpBonSeq(canal,num,dateISO){
