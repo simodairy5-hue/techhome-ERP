@@ -2868,7 +2868,7 @@ function renderGdRefSelect(){
   const sel=document.getElementById('gd-ref'); if(!sel) return;
   const map=settings.garDurees||{};
   sel.innerHTML='<option value="">— choisir un produit —</option>'+
-    knownProducts().map(p=>{
+    bcProducts().map(p=>{   // uniquement les produits du stock actuel (pas l'ancien catalogue / doublons)
       const has=map[p.ref]?` → ${map[p.ref]}`:'';
       return `<option value="${esc(p.ref)}">${esc(p.ref)}${p.des?' — '+esc(p.des):''}${has}</option>`;
     }).join('');
