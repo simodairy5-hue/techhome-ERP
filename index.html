@@ -3929,7 +3929,7 @@ function renderCfReview(){
   const isEch=(c.echange!=null)?c.echange:/échange|echange/i.test(c.client.note||'');
   let ozStatus='';
   if(c.ozSending) ozStatus='<div style="margin-top:8px;font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:7px 10px">⏳ Envoi du colis à Ozone…</div>';
-  else if(c.ozSent) ozStatus='<div style="margin-top:8px;font-size:12px;color:#0b7a70;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:7px 10px">📦 Colis créé chez Ozone'+(c.ozTracking?(' — <b>'+esc(c.ozTracking)+'</b>'):'')+' <button class="btn btn-ghost btn-sm" id="cr-ozreset" style="margin-left:6px;color:#b45309;border-color:#f59e0b" title="Annuler l\'état « envoyé » pour pouvoir renvoyer la commande (ne supprime pas le colis chez Ozone)">↺ Réinitialiser l\'envoi</button></div>';
+  else if(c.ozSent) ozStatus='<div style="margin-top:8px;font-size:12px;color:#0b7a70;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:7px 10px">📦 Colis créé chez Ozone'+((c.ozNum||c.ozTracking)?(' — <b>'+esc(c.ozNum||c.ozTracking)+'</b>'):'')+' <button class="btn btn-ghost btn-sm" id="cr-ozreset" style="margin-left:6px;color:#b45309;border-color:#f59e0b" title="Annuler l\'état « envoyé » pour pouvoir renvoyer la commande (ne supprime pas le colis chez Ozone)">↺ Réinitialiser l\'envoi</button></div>';
   else if(c.ozError) ozStatus='<div style="margin-top:8px;font-size:12px;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:7px 10px">⚠ Ozone : '+esc(c.ozError)+' <button class="btn btn-ghost btn-sm" id="cr-ozretry" style="margin-left:6px;color:#0b7a70;border-color:#0b7a70">Renvoyer</button></div>';
   document.getElementById('cf-rev-body').innerHTML=`
     <div class="row">
@@ -3970,7 +3970,7 @@ function renderCfReview(){
     ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'. <button class="btn btn-ghost btn-sm" id="cr-applybon" style="margin-left:6px" title="Si tu as corrigé une quantité/produit, réapplique-le au bon et au stock">🔄 Mettre à jour le bon + stock</button></div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
-  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); cfSave(); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); }; });
+  ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); if(f==='oznum' && c.ozSent) c.ozTracking=(c.ozNum||'').trim(); cfSave(); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); try{if(f==='oznum')renderCfReview();}catch(e){} }; });
   { const fb=document.getElementById('cr-oznum-fill'); if(fb) fb.onclick=()=>{ cfGrab(c); if((c.ozNum||'').trim()){ toast('Déjà un numéro : '+c.ozNum); return; } const n=cfNextOzNum(); c.ozNum=n; c.updatedAt=Date.now(); settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){} cfSave(); toast('N° '+n+' attribué'); renderConfirm(); }; }
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
