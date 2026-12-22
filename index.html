@@ -4016,6 +4016,17 @@ function renderCfReview(){
   { const om=document.getElementById('cr-ozmanual'); if(om) om.onclick=()=>cfMarkOzoneManual(c.id); }
   { const ab=document.getElementById('cr-applybon'); if(ab) ab.onclick=()=>cfApplyToBon(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
+  // Commande envoyée chez Ozone → champs verrouillés tant qu'on n'a pas réinitialisé l'envoi
+  if(c.ozSent){
+    ['cr-oznum','cr-oznum-fill','cr-prix','cr-nom','cr-tel','cr-ville','cr-adr','cr-note','cr-open','cr-fragile','cr-echange','cr-addline']
+      .forEach(id=>{ const el=document.getElementById(id); if(el){ el.disabled=true; el.style.opacity='0.55'; el.style.cursor='not-allowed'; } });
+    document.querySelectorAll('#cr-lines input, #cr-lines button, #cr-lines [data-cldel]')
+      .forEach(el=>{ el.disabled=true; el.style.opacity='0.55'; el.style.cursor='not-allowed'; });
+    const body=document.getElementById('cf-rev-body');
+    if(body){ const bn=document.createElement('div'); bn.style.cssText='margin:0 0 12px;font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;font-weight:600';
+      bn.innerHTML='🔒 Commande envoyée chez Ozone — champs verrouillés. Pour corriger : clique « ↺ Réinitialiser l\'envoi » en bas (elle sera retirée du bon et redeviendra modifiable).';
+      body.insertBefore(bn, body.firstChild); }
+  }
 }
 /* marque une commande comme DÉJÀ saisie dans Ozone à la main (ne pas renvoyer), mais à inclure dans le bon du jour */
 function cfMarkOzoneManual(id){
