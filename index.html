@@ -3994,7 +3994,25 @@ function renderCfReview(){
   document.getElementById('cr-st-traite').onclick=()=>cfMarkTraite(c.id);
   document.getElementById('cr-st-annule').onclick=()=>cfSetStatut(c.id,'annule');
   { const rt=document.getElementById('cr-ozretry'); if(rt) rt.onclick=()=>cfSendOzone(c.id); }
-  { const rs=document.getElementById('cr-ozreset'); if(rs) rs.onclick=()=>{ if(c.bonId){ toast('Retire-la d\'abord du bon du jour',true); return; } if(!confirm('Réinitialiser l\'état « envoyé » de cette commande ?\n\nElle redeviendra renvoyable (Traité → À envoyer), en gardant son numéro.\nCela NE supprime PAS le colis chez Ozone — s\'il existe encore là-bas, supprime-le d\'abord.')) return; c.ozSent=false; c.ozManual=false; c.ozTracking=''; c.ozError=''; c.updatedAt=Date.now(); cfSave(); try{logAudit('modification','Envoi réinitialisé — commande renvoyable ('+(c.ozNum||c.extNum||c.client.nom||'')+')');}catch(e){} renderCfReview(); renderConfirm(); toast('Réinitialisé — tu peux la renvoyer'); }; }
+  { const rs=document.getElementById('cr-ozreset'); if(rs) rs.onclick=()=>{
+      if(c.bonId){
+        const b=bons.find(z=>z.id===c.bonId); const bn=(b&&b.num)?('N°'+b.num):'';
+        if(!confirm('Cette commande est incluse dans le bon du jour '+bn+'.\n\nLa retirer du bon (le stock décompté remonte) et réinitialiser l\'envoi pour pouvoir la renvoyer chez Ozone ?')) return;
+        if(b){ const cmd=(c.ozNum||c.extNum||'').trim();
+          b.lignes=(b.lignes||[]).filter(x=>((x.cmd||'').trim())!==cmd);
+          try{syncBonStock(b);}catch(e){}
+          save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
+          try{logAudit('suppression','Commande retirée du Bon '+bn+' pour renvoi ('+(cmd||c.client.nom||'')+')');}catch(e){}
+        }
+        c.bonId=null;
+      } else {
+        if(!confirm('Réinitialiser l\'état « envoyé » de cette commande ?\n\nElle redeviendra renvoyable (Traité → À envoyer), en gardant son numéro.\nCela NE supprime PAS le colis chez Ozone — s\'il existe encore là-bas, supprime-le d\'abord.')) return;
+      }
+      c.ozSent=false; c.ozManual=false; c.ozTracking=''; c.ozError=''; c.updatedAt=Date.now(); cfSave();
+      try{logAudit('modification','Envoi réinitialisé — commande renvoyable ('+(c.ozNum||c.extNum||c.client.nom||'')+')');}catch(e){}
+      renderCfReview(); renderConfirm(); try{renderStock();}catch(e){} try{renderHistorique();}catch(e){}
+      toast('Réinitialisé — tu peux la renvoyer');
+    }; }
   { const om=document.getElementById('cr-ozmanual'); if(om) om.onclick=()=>cfMarkOzoneManual(c.id); }
   { const ab=document.getElementById('cr-applybon'); if(ab) ab.onclick=()=>cfApplyToBon(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
