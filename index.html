@@ -3812,6 +3812,23 @@ function cfCreateLineProduct(i){
   try{renderBcProdList();}catch(e){} renderCfReview();
 }
 function cfSave(){ save(KEY.conf,confirms); }
+/* Réconcilie le lien commande↔bon avec le CONTENU RÉEL des bons :
+   une commande n'est « dans un bon » que si une ligne d'un bon porte son numéro.
+   Nettoie les liens périmés (bon supprimé, ou commande retirée du bon avant ce correctif). */
+function cfReconcileBons(){
+  const cmdToBon={};
+  (bons||[]).forEach(b=>{ (b.lignes||[]).forEach(l=>{ const k=(l.cmd||'').trim(); if(k && !(k in cmdToBon)) cmdToBon[k]=b.id; }); });
+  let changed=false;
+  (confirms||[]).forEach(c=>{
+    const keys=[(c.ozNum||'').trim(),(c.extNum||'').trim()].filter(Boolean);
+    let newId=null;
+    for(const k of keys){ if(cmdToBon[k]){ newId=cmdToBon[k]; break; } }
+    if(!keys.length && c.bonId) newId=(bons||[]).some(b=>b.id===c.bonId)?c.bonId:null; // sans numéro : on garde si le bon existe
+    if((c.bonId||null)!==newId){ c.bonId=newId; c.updatedAt=Date.now(); changed=true; }
+  });
+  if(changed) cfSave();
+  return changed;
+}
 function cfMatch(c,q){
   if(!q) return true;
   const hay=[c.extNum,c.ozNum,c.client&&c.client.nom,c.client&&c.client.tel,ozPhone(c.client&&c.client.tel||''),c.client&&c.client.ville,c.client&&c.client.adresse,c.client&&c.client.note,
@@ -3848,6 +3865,7 @@ function renderConfirm(){
   const tb=document.querySelector('#cf-table tbody'); if(!tb) return;
   // migration anciens statuts → nouveaux (Nouvelle / En cours / Traité / Annulé)
   { let mig=false; confirms.forEach(c=>{ if(c.statut==='confirme'){ c.statut=c.ozSent?'traite':'encours'; mig=true; } else if(c.statut==='rappel'){ c.statut='attente'; mig=true; } }); if(mig) cfSave(); }
+  cfReconcileBons();   // le lien « dans un bon » suit le contenu réel des bons
   const counts={attente:0,encours:0,traite:0,annule:0,asend:0};
   confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; if(c.statut==='traite'&&!c.ozSent) counts.asend++; });
   document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
@@ -3915,6 +3933,7 @@ function cfGrab(c){
 }
 function renderCfReview(){
   const c=cfFind(cfCurrent); if(!c){ document.getElementById('cf-review').style.display='none'; return; }
+  cfReconcileBons();   // le lien « dans un bon » suit le contenu réel des bons
   const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
   document.getElementById('cf-rev-title').innerHTML=`${esc(c.extNum||'Commande')} <span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>`;
   const queue=cfList(cfFilter); const pos=queue.findIndex(x=>x.id===c.id);
