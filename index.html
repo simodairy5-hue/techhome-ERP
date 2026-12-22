@@ -3986,7 +3986,7 @@ function renderCfReview(){
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
     ${c.statut==='annule'?'<div style="margin-top:8px;font-size:12px;color:#b91c1c">🔒 Commande annulée — statut définitif (comme sur Shopify).</div>':(c.statut==='traite'?'<div style="margin-top:8px;font-size:12px;color:#0b7a70">🔒 Commande traitée — ne peut plus revenir « En cours » (comme sur Shopify).</div>':'')}
-    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.'+(c.ozSent?'':' <button class="btn btn-ghost btn-sm" id="cr-applybon" style="margin-left:6px" title="Si tu as corrigé une quantité/produit, réapplique-le au bon et au stock">🔄 Mettre à jour le bon + stock</button>')+'</div>'):''}
+    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); if(f==='oznum' && c.ozSent) c.ozTracking=(c.ozNum||'').trim(); cfSave(); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); try{if(f==='oznum')renderCfReview();}catch(e){} }; });
@@ -4033,7 +4033,6 @@ function renderCfReview(){
       toast('Réinitialisé — tu peux la renvoyer');
     }; }
   { const om=document.getElementById('cr-ozmanual'); if(om) om.onclick=()=>cfMarkOzoneManual(c.id); }
-  { const ab=document.getElementById('cr-applybon'); if(ab) ab.onclick=()=>cfApplyToBon(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
   // Commande envoyée chez Ozone → champs verrouillés tant qu'on n'a pas réinitialisé l'envoi
   if(c.ozSent){
