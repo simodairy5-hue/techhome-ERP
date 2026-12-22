@@ -1451,7 +1451,7 @@ function docHTML(b, opts){
   const rows = pageRows.map((l,i)=>{
     const ann=!!l.annule;
     const cross=ann?'text-decoration:line-through;color:#888':'';
-    const tag=ann?` <b style="text-decoration:none;color:#000">✗ NON PARTIE${l.annuleMotif?' ('+esc(l.annuleMotif)+')':''}</b>`:'';
+    const tag=(ann?` <b style="text-decoration:none;color:#000">✗ NON PARTIE${l.annuleMotif?' ('+esc(l.annuleMotif)+')':''}</b>`:'')+(l.piece?' <b style="color:#000">· PIÈCE</b>':'');
     return `<tr>
       <td class="no" style="${cross}">${startNo+i+1}</td>
       <td class="ref" style="${cross}">${esc(l.ref)}</td>
@@ -1740,10 +1740,10 @@ function renderHistorique(){
         const act = annAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
         const statut = cancelled
           ? '<span class="cmd-badge" style="background:#fde8e8;color:#b42318">Annulée</span>'+(l.annuleMotif?' <span style="color:#b42318;font-size:11px">· '+esc(l.annuleMotif)+'</span>':'')
-          : (b.stockDone ? '<span class="cmd-badge" style="background:#e6f5f3;color:#0b7a70">Livrée</span>' : '—');
+          : (l.piece ? '<span class="cmd-badge" style="background:#f5f3ff;color:#7c3aed">Pièce · hors stock</span>' : (b.stockDone ? '<span class="cmd-badge" style="background:#e6f5f3;color:#0b7a70">Livrée</span>' : '—'));
         return `<tr style="${cancelled?'opacity:.5':''}">
           <td style="font-size:12px">${esc(l.cmd||'—')}</td>
-          <td style="font-size:12px"><b>${esc(l.ref||'')}</b> <span style="color:var(--muted)">${esc(l.des||'')}</span>${lineWarn}</td>
+          <td style="font-size:12px"><b>${esc(l.ref||'')}</b> <span style="color:var(--muted)">${esc(l.des||'')}</span>${lineWarn}${l.piece?' <span class="cmd-badge" style="background:#f5f3ff;color:#7c3aed">Pièce</span>':''}</td>
           <td class="tcenter" style="font-size:12px">${l.qte||0}</td>
           <td class="tcenter">${statut}</td>
           <td class="tright">${act}</td>
@@ -1779,6 +1779,7 @@ function syncBonStock(b){
   if(b.stockDone){
     (b.lignes||[]).forEach(l=>{
       if(l.annule) return;
+      if(l.piece) return;   // pièce/échange : ne décompte pas le stock
       const ref=(l.ref||'').trim(), qte=+l.qte||0;
       if(!ref||qte<=0) return;
       if(!l.lid) l.lid=uid();
@@ -1792,7 +1793,7 @@ function stockDecompte(bonId, motif){
   const b=bons.find(z=>z.id===bonId); if(!b){ return; }
   if(b.stockDone){ toast('Ce bon est déjà décompté',true); return; }
   motif=SORT_MOTIFS[motif]?motif:'vente';
-  const lines=(b.lignes||[]).filter(l=>(l.ref||'').trim() && (+l.qte||0)>0 && !l.annule);
+  const lines=(b.lignes||[]).filter(l=>(l.ref||'').trim() && (+l.qte||0)>0 && !l.annule && !l.piece);
   if(!lines.length){ toast('Aucune commande avec produit + quantité',true); return; }
   openDecomptePreview(b, motif, lines);
 }
@@ -1800,7 +1801,7 @@ function stockDecompte(bonId, motif){
 function applyDecompte(bonId, motif){
   const b=bons.find(z=>z.id===bonId); if(!b||b.stockDone) return;
   motif=SORT_MOTIFS[motif]?motif:'vente';
-  const lines=(b.lignes||[]).filter(l=>(l.ref||'').trim() && (+l.qte||0)>0 && !l.annule);
+  const lines=(b.lignes||[]).filter(l=>(l.ref||'').trim() && (+l.qte||0)>0 && !l.annule && !l.piece);
   const nbProd=new Set(lines.map(l=>resolveKey(l.ref))).size;
   (b.lignes||[]).forEach(l=>{ if(!l.lid) l.lid=uid(); });
   b.stockDone=true; b.stockMotif=motif; b.stockDecDate=todayISO();
@@ -3928,6 +3929,7 @@ function cfGrab(c){
     const fr=document.getElementById('cr-fragile'); if(fr) c.ozFragile=fr.checked;
     const ec=document.getElementById('cr-echange'); if(ec) c.echange=ec.checked; }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>{ const i=+inp.dataset.i,f=inp.dataset.cl; if(!c.lignes[i])return; if(f==='qte')c.lignes[i].qte=parseInt(inp.value)||1; else c.lignes[i][f]=inp.value.trim(); });
+  document.querySelectorAll('#cr-lines [data-clpiece]').forEach(cb=>{ const i=+cb.dataset.clpiece; if(c.lignes[i]) c.lignes[i].piece=cb.checked; });
   c.updatedAt=Date.now();   // horodate la modif → gagne sur la version de l'autre appareil
   cfSave();
 }
@@ -3943,6 +3945,7 @@ function renderCfReview(){
       <td><input data-cl="ref" data-i="${i}" value="${esc(l.ref||'')}" list="bc-prod-dl" style="width:100%;${CFINP}"><div class="cl-hint" data-hint="${i}" style="font-size:10px;margin-top:2px"></div></td>
       <td><input data-cl="des" data-i="${i}" value="${esc(l.des||'')}" style="width:100%;${CFINP}"></td>
       <td><input data-cl="qte" data-i="${i}" type="number" min="1" value="${l.qte||1}" style="width:60px;${CFINP}"></td>
+      <td class="tcenter"><label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#7c3aed;cursor:pointer;white-space:nowrap" title="Échange d'une pièce — ne décompte PAS un produit du stock"><input type="checkbox" data-clpiece="${i}" ${l.piece?'checked':''}> Pièce</label></td>
       <td class="tright"><button class="btn btn-ghost btn-sm" data-cldel="${i}">✕</button></td></tr>`).join('');
   const ozOpenChk=(c.ozOpen!==false);
   const isEch=(c.echange!=null)?c.echange:/échange|echange/i.test(c.client.note||'');
@@ -3975,7 +3978,7 @@ function renderCfReview(){
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cr-echange" ${isEch?'checked':''}> Échange</label>
     </div>
     <div style="margin:12px 0 6px;font-weight:700;color:#334155">Produits</div>
-    <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
+    <table class="data" style="width:100%"><thead><tr><th>Réf</th><th>Désignation</th><th>Qté</th><th class="tcenter">Pièce</th><th></th></tr></thead><tbody id="cr-lines">${lignes}</tbody></table>
     <button class="btn btn-ghost btn-sm" id="cr-addline" style="margin-top:6px">+ Ajouter un produit</button>
     <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px;align-items:center">
       <span style="font-size:12px;color:var(--muted);align-self:center">Marquer :</span>
@@ -4003,6 +4006,7 @@ function renderCfReview(){
       cfGrab(c); cfSave();
     }; }
   document.querySelectorAll('#cr-lines [data-cl]').forEach(inp=>inp.onchange=()=>{ cfGrab(c); cfSave(); });
+  document.querySelectorAll('#cr-lines [data-clpiece]').forEach(cb=>cb.onchange=()=>{ cfGrab(c); cfSave(); });
   document.querySelectorAll('#cr-lines [data-cl="ref"]').forEach(inp=>{ const i=+inp.dataset.i;
     inp.oninput=()=>cfLineRefSync(i,false);
     inp.onchange=()=>{ cfLineRefSync(i,true); cfGrab(c); cfSave(); renderCfReview(); }; });
@@ -4212,7 +4216,7 @@ function validerBonDuJour(){
   const canal='ozone', date=todayISO(); const lignes=[]; let total=0;
   list.forEach(c=>{ total+=(+c.prix||0);
     (c.lignes||[]).filter(l=>(l.ref||l.des)&&(+l.qte>0)).forEach(l=>{
-      lignes.push({lid:uid(),ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:c.ozNum||c.extNum||''}); }); });
+      lignes.push({lid:uid(),ref:stockKey(l.ref||l.des||''),des:l.des||'',qte:+l.qte||1,cmd:c.ozNum||c.extNum||'',piece:!!l.piece}); }); });
   if(!lignes.length){ toast('Aucun produit à décompter',true); return; }
   const bon={ id:uid(), createdAt:Date.now(), num:nextBonNum(canal,date), canal, date, rep:settings.rep||'',
     client:{nom:'Commandes du jour',prenom:'',tel:'',ville:'',note:frDate(date),code:''}, lignes, total };
