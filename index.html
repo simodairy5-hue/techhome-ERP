@@ -1770,7 +1770,7 @@ function renderHistorique(){
   tb.querySelectorAll('[data-arch]').forEach(btn=>btn.onclick=()=>archiveBon(btn.dataset.arch));
   tb.querySelectorAll('[data-unarch]').forEach(btn=>btn.onclick=()=>archiveBon(btn.dataset.unarch,false));
   tb.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
-    if(confirm('Supprimer ce bon ?')){ const x=bons.find(z=>z.id===b.dataset.del); if(x){ if(x.stockDone){ mouvements=mouvements.filter(m=>m.cmdId!==x.id); save(KEY.mouv,mouvements); } let rel=0; confirms.forEach(c=>{ if(c.bonId===x.id){ c.bonId=null; c.updatedAt=Date.now(); rel++; } }); if(rel){ cfSave(); } } bons=bons.filter(z=>z.id!==b.dataset.del); save(KEY.bon,bons); renderConfirm(); try{renderBonDuJour();}catch(e){} renderHistorique(); try{renderStock();}catch(e){} toast('Bon supprimé'); }
+    if(confirm('Supprimer ce bon ?\nLes commandes qu\'il contient redeviennent renvoyables chez Ozone.')){ const x=bons.find(z=>z.id===b.dataset.del); let rel=0; if(x){ if(x.stockDone){ mouvements=mouvements.filter(m=>m.cmdId!==x.id); save(KEY.mouv,mouvements); } confirms.forEach(c=>{ if(c.bonId===x.id){ c.bonId=null; c.ozSent=false; c.ozManual=false; c.ozTracking=''; c.ozError=''; c.updatedAt=Date.now(); rel++; } }); if(rel){ cfSave(); } } bons=bons.filter(z=>z.id!==b.dataset.del); save(KEY.bon,bons); renderConfirm(); try{renderBonDuJour();}catch(e){} renderHistorique(); try{renderStock();}catch(e){} toast('Bon supprimé'+(rel?' — '+rel+' commande(s) renvoyable(s)':'')); }
   });
 }
 /* réconcilie les sorties du stock avec les lignes du bon — idempotent (jamais de double décompte) */
@@ -1977,10 +1977,16 @@ function bonLineDelete(bonId, lid){
   if(!confirm('SUPPRIMER définitivement la commande '+(l.cmd||l.ref||'')+' du bon N°'+(b.num||'?')+' ?\nLa ligne disparaît du bon'+(rendu?' et '+(+l.qte||0)+' '+(l.ref||'')+' sera remis en stock':'')+'.')) return;
   b.lignes=(b.lignes||[]).filter(x=>x.lid!==lid);
   syncBonStock(b);
+  // Si la commande n'a plus aucune ligne dans ce bon, on la libère et on la rend renvoyable chez Ozone
+  const cmd=(l.cmd||'').trim(); let freed=0;
+  if(cmd && !(b.lignes||[]).some(x=>((x.cmd||'').trim())===cmd)){
+    confirms.forEach(c=>{ if(c.bonId===b.id && ((c.ozNum||c.extNum||'').trim())===cmd){ c.bonId=null; c.ozSent=false; c.ozManual=false; c.ozTracking=''; c.ozError=''; c.updatedAt=Date.now(); freed++; } });
+    if(freed) cfSave();
+  }
   save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
-  logAudit('suppression','Commande '+(l.cmd||l.ref||'')+' supprimée du Bon N°'+(b.num||'?'));
-  renderStock(); renderHistorique();
-  toast('Commande supprimée ✓');
+  logAudit('suppression','Commande '+(l.cmd||l.ref||'')+' supprimée du Bon N°'+(b.num||'?')+(freed?' — redevenue renvoyable':''));
+  renderStock(); renderHistorique(); try{renderConfirm();}catch(e){}
+  toast('Commande supprimée'+(freed?' — renvoyable chez Ozone':'')+' ✓');
 }
 function gotoCreer(){ document.querySelector('.tab[data-view="creer"]').click(); }
 function loadBon(id){
