@@ -3682,6 +3682,8 @@ function bilanDocHTML(d){
   const S=day.filter(m=>m.type==='sortie').reduce((a,m)=>a+(+m.qte||0),0);
   const dayBy={};
   day.forEach(m=>{ const k=resolveKey(m.ref); if(!dayBy[k])dayBy[k]={e:0,s:0}; if(m.type==='entree')dayBy[k].e+=+m.qte||0; else dayBy[k].s+=+m.qte||0; });
+  // reste à la FIN de la journée du bilan (tous les mouvements jusqu'à cette date incluse)
+  const upto={}; mouvements.forEach(m=>{ if((m.date||'')>d) return; const k=resolveKey(m.ref); if(!k)return; const q=+m.qte||0; upto[k]=(upto[k]||0)+(m.type==='entree'?q:-q); });
   // tous les produits du stock (+ éventuels produits ayant bougé ce jour mais absents du stock)
   const refs={};
   stock.forEach(p=>{ const k=resolveKey(p.ref); if(!refs[k]) refs[k]={ref:k,des:p.des||''}; });
@@ -3690,7 +3692,7 @@ function bilanDocHTML(d){
   const rows=list.map(r=>{ const d2=dayBy[stockKey(r.ref)]||{e:0,s:0}; return `<tr>
      <td class="ref">${esc(r.ref)}</td><td>${esc(r.des||(findStock(r.ref)||{}).des||'')}</td>
      <td class="qte" style="color:#0b7a70">+${d2.e}</td><td class="qte" style="color:#b91c1c">−${d2.s}</td>
-     <td class="qte"><b>${resteFor(r.ref)}</b></td></tr>`; }).join('');
+     <td class="qte"><b>${upto[resolveKey(r.ref)]||0}</b></td></tr>`; }).join('');
   let fillers=''; for(let i=list.length;i<10;i++) fillers+='<tr class="filler"><td class="ref"></td><td></td><td></td><td></td><td></td></tr>';
   const ids=[];
   if(settings.ice) ids.push('ICE : '+esc(settings.ice));
@@ -3712,7 +3714,7 @@ function bilanDocHTML(d){
   </div>
   <div class="g-sec" style="margin-top:16px">Détail par produit</div>
   <table class="items">
-    <thead><tr><th>Référence</th><th>Désignation</th><th>Entrées</th><th>Sorties</th><th>Reste actuel</th></tr></thead>
+    <thead><tr><th>Référence</th><th>Désignation</th><th>Entrées</th><th>Sorties</th><th>Reste (au ${frDate(d)})</th></tr></thead>
     <tbody>${rows}${fillers}</tbody>
   </table>
   <div class="sign" style="justify-content:flex-start">
