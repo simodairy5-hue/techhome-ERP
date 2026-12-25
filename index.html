@@ -903,11 +903,11 @@
         <div class="field"><label>Adresse</label><input id="cfm-adr" type="text"></div>
       </div>
       <div class="row">
-        <div class="field" style="max-width:170px"><label>N° commande (Code suivi Ozone)</label><input id="cfm-oznum" type="text" placeholder="auto"></div>
+        <div class="field" style="max-width:260px"><label>N° commande (Code suivi Ozone)</label><div style="display:flex;gap:6px;align-items:center"><input id="cfm-oznum" type="text" placeholder="auto" style="flex:1;min-width:0"><button class="btn btn-ghost btn-sm" id="cfm-oznum-fill" type="button" title="Pré-remplir le prochain numéro" style="white-space:nowrap">↻ Auto</button></div></div>
         <div class="field" style="max-width:150px"><label>Prix à encaisser (DH)</label><input id="cfm-prix" type="number" min="0" placeholder="0"></div>
       </div>
       <div class="row">
-        <div class="field" style="max-width:150px"><label>Référence produit</label><input id="cfm-ref" type="text" list="bc-prod-dl" placeholder="🔍 stock…"></div>
+        <div class="field" style="max-width:150px"><label>Référence produit</label><input id="cfm-ref" type="text" list="bc-prod-dl" placeholder="🔍 stock…"><div id="cfm-ref-hint" style="font-size:11px;margin-top:2px"></div></div>
         <div class="field"><label>Désignation</label><input id="cfm-des" type="text"></div>
         <div class="field" style="max-width:80px"><label>Qté</label><input id="cfm-qte" type="number" min="1" value="1"></div>
       </div>
@@ -3806,6 +3806,15 @@ function cfVilleSync(){
   else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
 }
 /* même validation de ville pour la fenêtre « Commande manuelle / WhatsApp » */
+/* fenêtre manuelle/WhatsApp : la désignation suit la référence choisie, comme dans la fiche */
+function cfmRefSync(){
+  const refEl=document.getElementById('cfm-ref'), desEl=document.getElementById('cfm-des'), hint=document.getElementById('cfm-ref-hint'); if(!refEl||!desEl) return;
+  const ref=refEl.value.trim(), k=ref?resolveKey(ref):'';
+  if(ref && bcIsKnown(k)){ const d=bcProdDes(k); if(d){ desEl.value=d; desEl.dataset.auto=d; } if(hint) hint.innerHTML='<span style="color:#0b7a70">✓ du stock</span>'; return; }
+  if(desEl.dataset.auto && desEl.value===desEl.dataset.auto) desEl.value=''; // réf effacée/inconnue : retire la désignation auto, jamais celle tapée à la main
+  desEl.dataset.auto='';
+  if(hint) hint.innerHTML=ref?'<span style="color:#b45309">⚠ nouveau produit</span>':'';
+}
 function cfmTelCount(){ const el=document.getElementById('cfm-tel'); const box=document.getElementById('cfm-tel-count'); if(!box) return; box.innerHTML=el?cfDelivBadge(cfDeliveredCount(el.value)):''; }
 function cfmVilleSync(){
   const el=document.getElementById('cfm-ville'), hint=document.getElementById('cfm-ville-hint'); if(!el) return;
@@ -4550,9 +4559,12 @@ try{
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
   { const se=document.getElementById('cf-search'); if(se){ se.value=cfSearch; let t=null; se.oninput=()=>{ cfSearch=se.value; clearTimeout(t); t=setTimeout(()=>{ renderConfirm(); const s=document.getElementById('cf-search'); if(s){ s.focus(); try{s.setSelectionRange(s.value.length,s.value.length);}catch(e){} } }, 180); }; } }
-  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-oznum','cfm-prix','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; const op=document.getElementById('cfm-open'); if(op)op.checked=true; const fr=document.getElementById('cfm-fragile'); if(fr)fr.checked=false; const ec=document.getElementById('cfm-echange'); if(ec)ec.checked=false; const vh=document.getElementById('cfm-ville-hint'); if(vh)vh.innerHTML=''; try{cfmTelCount();}catch(e){} try{loadOzCities();}catch(e){} document.getElementById('cf-modal').classList.add('show'); };
+  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-oznum','cfm-prix','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; const op=document.getElementById('cfm-open'); if(op)op.checked=true; const fr=document.getElementById('cfm-fragile'); if(fr)fr.checked=false; const ec=document.getElementById('cfm-echange'); if(ec)ec.checked=false; const vh=document.getElementById('cfm-ville-hint'); if(vh)vh.innerHTML=''; try{cfmTelCount();}catch(e){} try{cfmRefSync();}catch(e){} try{loadOzCities();}catch(e){} { const on=document.getElementById('cfm-oznum'); if(on) on.placeholder=cfNextOzNum()+' (auto)'; } document.getElementById('cf-modal').classList.add('show'); };
+  /* même bouton « ↻ Auto » que la fiche : remplit le prochain n° (réservé seulement à l'ajout de la commande) */
+  { const fb=document.getElementById('cfm-oznum-fill'); if(fb) fb.onclick=()=>{ const on=document.getElementById('cfm-oznum'); if(on.value.trim()){ toast('Déjà un numéro : '+on.value.trim()); return; } on.value=cfNextOzNum(); }; }
   document.getElementById('cfm-close').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
   { const t=document.getElementById('cfm-tel'); if(t) t.oninput=cfmTelCount; }
+  { const rf=document.getElementById('cfm-ref'); if(rf){ rf.oninput=cfmRefSync; rf.onchange=cfmRefSync; } }
   document.getElementById('cfm-cancel').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
   document.getElementById('cfm-parse').onclick=()=>{ const p=cfParseWhatsapp(document.getElementById('cfm-paste').value); const s=(i,v)=>{ if(v){const e=document.getElementById(i);if(e)e.value=v;} }; s('cfm-tel',p.tel); s('cfm-nom',p.nom); s('cfm-ville',p.ville); s('cfm-adr',p.adresse); if(!document.getElementById('cfm-note').value)document.getElementById('cfm-note').value=p.note; cfmVilleSync(); try{cfmTelCount();}catch(e){} toast('Message analysé — vérifie les champs'); };
   { const vel=document.getElementById('cfm-ville'); if(vel) vel.oninput=cfmVilleSync; }
