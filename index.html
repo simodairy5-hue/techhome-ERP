@@ -1036,6 +1036,11 @@ function cfDedupe(arr){
   arr.forEach(c=>{ const k=cfDedupeKey(c); if(seen[k]) return; seen[k]=1; out.push(best[k]); });
   return out;
 }
+/* Compteur de fidélité/alerte : combien de commandes de ce numéro ont déjà été
+   TRAITÉES + ENVOYÉES à Ozone (pas le brut Shopify). */
+function cfDeliveredByPhone(){ const m={}; (confirms||[]).forEach(c=>{ if(c&&c.statut==='traite'&&c.ozSent){ const k=ozPhone((c.client&&c.client.tel)||''); if(k) m[k]=(m[k]||0)+1; } }); return m; }
+function cfDeliveredCount(tel){ const k=ozPhone(tel||''); if(!k) return 0; let n=0; (confirms||[]).forEach(c=>{ if(c&&c.statut==='traite'&&c.ozSent&&ozPhone((c.client&&c.client.tel)||'')===k) n++; }); return n; }
+function cfDelivBadge(n){ n=+n||0; if(n<1) return ''; const warn=n>=2; const bg=warn?'#fef2f2':'#f1f5f9',col=warn?'#b42318':'#475569',br=warn?'#fecaca':'#e2e8f0'; return '<span title="Commandes de ce numéro déjà traitées et envoyées à Ozone (hors Shopify non traité)" style="display:inline-block;margin-top:3px;font-size:10px;font-weight:700;color:'+col+';background:'+bg+';border:1px solid '+br+';border-radius:999px;padding:1px 7px">'+(warn?'⚠ ':'📦 ')+n+' cmd Ozone</span>'; }
 function cfIsEditing(){ const ae=document.activeElement; return !!(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT') && ae.closest && ae.closest('#cf-review')); }
 async function cloudSyncConfirms(){
   if(!supa || !cloudReady || testMode) return;
@@ -3907,6 +3912,7 @@ function renderConfirm(){
   { const em=document.getElementById('cf-empty'); if(em){ em.style.display=rows.length?'none':'block';
       em.textContent=(cfSearch&&cfSearch.trim())?('Aucun résultat pour « '+cfSearch.trim()+' ».'):'Aucune commande. Importe un CSV Shopify ou ajoute une commande manuelle.'; } }
   document.getElementById('cf-table').style.display=rows.length?'table':'none';
+  const delivMap=cfDeliveredByPhone();
   tb.innerHTML=rows.map(c=>{
     const st=CF_STATUTS[c.statut]||CF_STATUTS.attente;
     const prod=(c.lignes||[]).map(l=>`${l.qte}× ${esc(l.des||l.ref||'?')}`).join(', ');
@@ -3917,7 +3923,7 @@ function renderConfirm(){
       <td class="tcenter">${cbox}</td>
       <td style="white-space:nowrap;font-size:12px">${src}</td>
       <td style="font-weight:600">${esc(c.extNum||'—')}${c.ozNum?'<div style="font-size:11px;color:#0b7a70">'+esc(c.ozNum)+'</div>':''}</td>
-      <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div></td>
+      <td>${esc(c.client.nom||'—')}<div style="font-size:11px;color:var(--muted)">${esc(c.client.tel||'')}</div>${cfDelivBadge((delivMap[ozPhone(c.client.tel||'')]||0))}</td>
       <td>${esc(c.client.ville||'—')}</td>
       <td style="font-size:12px">${esc(prod)||'—'}</td>
       <td><span class="cmd-badge" style="background:${st.bg};color:${st.color}">${st.label}</span>${c.bonId?' <span class="cmd-badge" style="background:#ecfdf5;color:#0b7a70">BL</span>':''}${c.ozSent?(' <span class="cmd-badge" style="background:'+(c.ozManual?'#f5f3ff':'#eef2ff')+';color:'+(c.ozManual?'#7c3aed':'#0b7a70')+'">📦 '+(c.ozManual?'Ozone (manuel)':'envoyé')+'</span>'):(c.ozError?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c">⚠</span>':'')}${(c.statut==='traite'&&!c.ozSent)?(function(){var is=cfIssues(c);return is.length?' <span class="cmd-badge" style="background:#fef2f2;color:#b91c1c" title="À vérifier avant envoi">⚠ '+esc(is.join(' · '))+'</span>':'';})():''}</td>
@@ -3986,7 +3992,7 @@ function renderCfReview(){
     </div>
     <div class="row">
       <div class="field"><label>Nom du client (Destinataire)</label><input id="cr-nom" value="${esc(c.client.nom||'')}"></div>
-      <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"><div id="cr-tel-hint" style="font-size:10.5px;margin-top:2px"></div></div>
+      <div class="field" style="max-width:180px"><label>Téléphone</label><input id="cr-tel" value="${esc(c.client.tel||'')}"><div id="cr-tel-hint" style="font-size:10.5px;margin-top:2px"></div><div id="cr-tel-count"></div></div>
     </div>
     <div class="row">
       <div class="field" style="max-width:220px"><label>Ville</label><input id="cr-ville" list="oz-cities-dl" value="${esc(c.client.ville||'')}" placeholder="🔍 ville Ozone…"><div id="cr-ville-hint" style="font-size:10.5px;margin-top:2px"></div></div>
@@ -4017,6 +4023,7 @@ function renderCfReview(){
   { const fb=document.getElementById('cr-oznum-fill'); if(fb) fb.onclick=()=>{ cfGrab(c); if((c.ozNum||'').trim()){ toast('Déjà un numéro : '+c.ozNum); return; } const n=cfNextOzNum(); c.ozNum=n; c.updatedAt=Date.now(); settings.ozNext=ozIncr(n); try{save(KEY.set,settings);}catch(e){} cfSave(); toast('N° '+n+' attribué'); renderConfirm(); }; }
   { const vel=document.getElementById('cr-ville'); if(vel){ vel.oninput=cfVilleSync; cfVilleSync(); } }
   { const tel=document.getElementById('cr-tel'); if(tel){ tel.oninput=cfTelSync; cfTelSync(); } }
+  { const tc=document.getElementById('cr-tel-count'); if(tc) tc.innerHTML=cfDelivBadge(cfDeliveredCount(c.client&&c.client.tel)); }
   ['cr-open','cr-fragile'].forEach(id=>{ const el=document.getElementById(id); if(el) el.onchange=()=>{ cfGrab(c); cfSave(); }; });
   { const ec=document.getElementById('cr-echange'); if(ec) ec.onchange=()=>{
       const noteEl=document.getElementById('cr-note');
