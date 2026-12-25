@@ -3378,14 +3378,13 @@ function renderBilan(){
   let totalStock=0, nbRef=0; Object.keys(upto).forEach(k=>{ totalStock+=upto[k]; if(upto[k]!==0) nbRef++; });
   const byRef={};
   day.forEach(m=>{ const k=resolveKey(m.ref); if(!byRef[k])byRef[k]={ref:k,e:0,s:0}; if(m.type==='entree')byRef[k].e+=+m.qte||0; else byRef[k].s+=+m.qte||0; });
-  const rows=Object.values(byRef).sort((a,b)=>(b.e+b.s)-(a.e+a.s)).map(r=>`<div style="display:grid;grid-template-columns:1fr 54px 54px;gap:6px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:13px;align-items:center"><div style="font-weight:600">${esc(r.ref)}</div><div class="tcenter" style="color:#0b7a70;font-weight:600">+${r.e}</div><div class="tcenter" style="color:#b91c1c;font-weight:600">−${r.s}</div></div>`).join('');
+  const rows=Object.values(byRef).sort((a,b)=>(b.e+b.s)-(a.e+a.s)).map(r=>`<div style="display:grid;grid-template-columns:1fr 42px 42px 52px;gap:6px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:13px;align-items:center"><div style="font-weight:600">${esc(r.ref)}</div><div class="tcenter" style="color:#0b7a70;font-weight:600">+${r.e}</div><div class="tcenter" style="color:#b91c1c;font-weight:600">−${r.s}</div><div class="tcenter" style="font-weight:800;color:#3730a3">${upto[r.ref]||0}</div></div>`).join('');
   el.innerHTML=`
     <div style="display:flex;gap:10px;margin-bottom:12px">
       <div style="flex:1;background:#e6f5f3;border-radius:8px;padding:10px;text-align:center"><div style="font-size:11px;color:#0b7a70;font-weight:700">ENTRÉES</div><div style="font-size:24px;font-weight:800;color:#0b7a70">${E}</div></div>
       <div style="flex:1;background:#fee2e2;border-radius:8px;padding:10px;text-align:center"><div style="font-size:11px;color:#b91c1c;font-weight:700">SORTIES</div><div style="font-size:24px;font-weight:800;color:#b91c1c">${S}</div></div>
     </div>
-    <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:10px;text-align:center;margin-bottom:12px"><div style="font-size:11px;color:#3730a3;font-weight:700">STOCK TOTAL (au ${frDate(d)})</div><div style="font-size:24px;font-weight:800;color:#3730a3">${totalStock}<span style="font-size:12px;font-weight:600;color:#6366f1"> u.</span></div><div style="font-size:11px;color:#6366f1;font-weight:600">${nbRef} référence(s)</div></div>
-    ${rows?`<div style="display:grid;grid-template-columns:1fr 54px 54px;gap:6px;font-size:10px;text-transform:uppercase;color:var(--muted);font-weight:700;padding-bottom:4px;border-bottom:1px solid var(--line)"><div>Référence</div><div class="tcenter">Ent.</div><div class="tcenter">Sort.</div></div>${rows}`:'<div class="empty" style="padding:6px">Aucun mouvement ce jour.</div>'}`;
+    ${rows?`<div style="display:grid;grid-template-columns:1fr 42px 42px 52px;gap:6px;font-size:10px;text-transform:uppercase;color:var(--muted);font-weight:700;padding-bottom:4px;border-bottom:1px solid var(--line)"><div>Référence</div><div class="tcenter">Ent.</div><div class="tcenter">Sort.</div><div class="tcenter">Stock</div></div>${rows}`:'<div class="empty" style="padding:6px">Aucun mouvement ce jour.</div>'}`;
 }
 document.getElementById('mv-jour').addEventListener('change',renderBilan);
 
