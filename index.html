@@ -992,6 +992,9 @@ async function cloudPull(){
       if(r.key===KEY.conf){   // commandes : fusionner avec le local pour ne pas perdre les commandes locales
         let ex=[]; try{ ex=JSON.parse(localStorage.getItem(KEY.conf)||'[]'); }catch(e){}
         try{ localStorage.setItem(KEY.conf, JSON.stringify(cfMergeArr(ex, Array.isArray(r.value)?r.value:[]))); }catch(e){}
+      } else if(r.key===KEY.mouv || r.key===KEY.cmd){   // mouvements & bons : fusion (union), ne rien écraser
+        let ex=[]; try{ ex=JSON.parse(localStorage.getItem(r.key)||'[]'); }catch(e){}
+        try{ localStorage.setItem(r.key, JSON.stringify(mergeById(ex, Array.isArray(r.value)?r.value:[]))); }catch(e){}
       } else { try{ localStorage.setItem(r.key,JSON.stringify(r.value)); }catch(e){} }
     });
     setCloudStatus(true); return true;
@@ -1036,6 +1039,16 @@ function cfDedupe(arr){
   arr.forEach(c=>{ const k=cfDedupeKey(c); if(seen[k]) return; seen[k]=1; out.push(best[k]); });
   return out;
 }
+/* Fusion (union) générique par id : garde toutes les entrées des deux côtés,
+   le local gagne les égalités. Empêche qu'un appareil écrase les mouvements/bons
+   ajoutés par un autre (sinon un document reste sans son mouvement de stock). */
+function mergeById(localArr, cloudArr){
+  const L=Array.isArray(localArr)?localArr:[], C=Array.isArray(cloudArr)?cloudArr:[];
+  const map={}, order=[];
+  const take=o=>{ if(!o||!o.id) return; if(!(o.id in map)){ map[o.id]=o; order.push(o.id); } else { const a=+o.createdAt||0,b=+map[o.id].createdAt||0; if(a>=b) map[o.id]=o; } };
+  C.forEach(take); L.forEach(take);   // local traité en dernier → gagne les égalités
+  return order.map(id=>map[id]);
+}
 /* Compteur de fidélité/alerte : combien de commandes de ce numéro ont déjà été
    TRAITÉES + ENVOYÉES à Ozone (pas le brut Shopify). */
 function cfDeliveredByPhone(){ const m={}; (confirms||[]).forEach(c=>{ if(c&&c.statut==='traite'&&c.ozSent){ const k=ozPhone((c.client&&c.client.tel)||''); if(k) m[k]=(m[k]||0)+1; } }); return m; }
@@ -1067,6 +1080,9 @@ function cloudSubscribe(){
       if(row.key===KEY.conf){   // commandes : fusionner (union) pour ne pas effacer les commandes locales
         let ex=[]; try{ ex=JSON.parse(localStorage.getItem(KEY.conf)||'[]'); }catch(e){}
         try{ localStorage.setItem(KEY.conf, JSON.stringify(cfMergeArr(ex, Array.isArray(row.value)?row.value:[]))); }catch(e){}
+      } else if(row.key===KEY.mouv || row.key===KEY.cmd){   // mouvements & bons : fusion (union), ne rien écraser
+        let ex=[]; try{ ex=JSON.parse(localStorage.getItem(row.key)||'[]'); }catch(e){}
+        try{ localStorage.setItem(row.key, JSON.stringify(mergeById(ex, Array.isArray(row.value)?row.value:[]))); }catch(e){}
       } else { try{ localStorage.setItem(row.key,JSON.stringify(row.value)); }catch(e){} }
       reloadAll();
       toast('Mise à jour reçue (synchro) ✓');
