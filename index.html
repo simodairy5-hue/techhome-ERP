@@ -1014,7 +1014,27 @@ function cfMergeArr(localArr, cloudArr, localWins){
     if(a>b || (isLocal && localWins && a===b)) map[c.id]=c; };   // la version la + récente gagne (local gagne les égalités à l'envoi)
   cloud.forEach(c=>take(c,false));   // cloud d'abord
   local.forEach(c=>take(c,true));    // puis local
-  return order.map(id=>map[id]);
+  return cfDedupe(order.map(id=>map[id]));
+}
+/* Clé d'identité d'une commande : une commande Shopify = son N° Shopify (extNum),
+   sinon son id. Empêche qu'un même N° Shopify apparaisse en double (ids différents créés
+   par l'import + le backfill, ou par deux appareils). */
+function cfDedupeKey(c){ const ext=(c&&c.source==='shopify'&&(c.extNum||'').trim())||''; return ext?('shop:'+ext):('id:'+(c&&c.id)); }
+function cfRankConf(c){ let r=0; if(c&&c.bonId)r+=8; if(c&&c.ozSent)r+=4; if(c&&(c.ozNum||'').trim())r+=2; const st={annule:0,attente:1,encours:2,traite:3}[c&&c.statut]||0; return r*10+st; }
+/* Déduplique en gardant, pour chaque clé, l'entrée la plus avancée (déterministe → même choix
+   sur tous les appareils). Conserve l'ordre d'origine. */
+function cfDedupe(arr){
+  if(!Array.isArray(arr)) return [];
+  const best={};
+  arr.forEach(c=>{ const k=cfDedupeKey(c); const ex=best[k];
+    if(!ex){ best[k]=c; return; }
+    const rc=cfRankConf(c), re=cfRankConf(ex);
+    if(rc>re){ best[k]=c; return; }
+    if(rc===re){ const uc=+c.updatedAt||0, ue=+ex.updatedAt||0; if(uc>ue || (uc===ue && String(c.id)<String(ex.id))) best[k]=c; }
+  });
+  const seen={}, out=[];
+  arr.forEach(c=>{ const k=cfDedupeKey(c); if(seen[k]) return; seen[k]=1; out.push(best[k]); });
+  return out;
 }
 function cfIsEditing(){ const ae=document.activeElement; return !!(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT') && ae.closest && ae.closest('#cf-review')); }
 async function cloudSyncConfirms(){
@@ -3866,6 +3886,7 @@ function renderConfirm(){
   const tb=document.querySelector('#cf-table tbody'); if(!tb) return;
   // migration anciens statuts → nouveaux (Nouvelle / En cours / Traité / Annulé)
   { let mig=false; confirms.forEach(c=>{ if(c.statut==='confirme'){ c.statut=c.ozSent?'traite':'encours'; mig=true; } else if(c.statut==='rappel'){ c.statut='attente'; mig=true; } }); if(mig) cfSave(); }
+  { const d=cfDedupe(confirms); if(d.length!==confirms.length){ confirms=d; cfSave(); } }   // supprime les doublons (même N° Shopify)
   cfReconcileBons();   // le lien « dans un bon » suit le contenu réel des bons
   const counts={attente:0,encours:0,traite:0,annule:0,asend:0};
   confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; if(c.statut==='traite'&&!c.ozSent) counts.asend++; });
