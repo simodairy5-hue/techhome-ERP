@@ -896,7 +896,7 @@
         <button class="btn btn-ghost btn-sm" id="cfm-parse" style="margin-top:6px">⚙ Analyser le message</button></div>
       <div class="row">
         <div class="field"><label>Nom du client *</label><input id="cfm-nom" type="text"></div>
-        <div class="field" style="max-width:170px"><label>Téléphone *</label><input id="cfm-tel" type="text" placeholder="06…"></div>
+        <div class="field" style="max-width:170px"><label>Téléphone *</label><input id="cfm-tel" type="text" placeholder="06…"><div id="cfm-tel-count" style="margin-top:2px"></div></div>
       </div>
       <div class="row">
         <div class="field" style="max-width:170px"><label>Ville</label><input id="cfm-ville" type="text" list="oz-cities-dl"><div id="cfm-ville-hint" style="font-size:11px;margin-top:2px"></div></div>
@@ -3806,6 +3806,7 @@ function cfVilleSync(){
   else { if(hint) hint.innerHTML='<span style="color:#b91c1c">⚠ ville inconnue chez Ozone</span>'; el.style.borderColor='#b91c1c'; }
 }
 /* même validation de ville pour la fenêtre « Commande manuelle / WhatsApp » */
+function cfmTelCount(){ const el=document.getElementById('cfm-tel'); const box=document.getElementById('cfm-tel-count'); if(!box) return; box.innerHTML=el?cfDelivBadge(cfDeliveredCount(el.value)):''; }
 function cfmVilleSync(){
   const el=document.getElementById('cfm-ville'), hint=document.getElementById('cfm-ville-hint'); if(!el) return;
   const v=el.value.trim(); const m=ozCityMatch(v);
@@ -4549,10 +4550,11 @@ try{
   document.getElementById('cf-prev').onclick=()=>cfNav(-1);
   document.getElementById('cf-next').onclick=()=>cfNav(1);
   { const se=document.getElementById('cf-search'); if(se){ se.value=cfSearch; let t=null; se.oninput=()=>{ cfSearch=se.value; clearTimeout(t); t=setTimeout(()=>{ renderConfirm(); const s=document.getElementById('cf-search'); if(s){ s.focus(); try{s.setSelectionRange(s.value.length,s.value.length);}catch(e){} } }, 180); }; } }
-  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-oznum','cfm-prix','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; const op=document.getElementById('cfm-open'); if(op)op.checked=true; const fr=document.getElementById('cfm-fragile'); if(fr)fr.checked=false; const ec=document.getElementById('cfm-echange'); if(ec)ec.checked=false; const vh=document.getElementById('cfm-ville-hint'); if(vh)vh.innerHTML=''; try{loadOzCities();}catch(e){} document.getElementById('cf-modal').classList.add('show'); };
+  document.getElementById('cf-add').onclick=()=>{ ['cfm-paste','cfm-nom','cfm-tel','cfm-ville','cfm-adr','cfm-oznum','cfm-prix','cfm-ref','cfm-des','cfm-note'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';}); document.getElementById('cfm-qte').value=1; const op=document.getElementById('cfm-open'); if(op)op.checked=true; const fr=document.getElementById('cfm-fragile'); if(fr)fr.checked=false; const ec=document.getElementById('cfm-echange'); if(ec)ec.checked=false; const vh=document.getElementById('cfm-ville-hint'); if(vh)vh.innerHTML=''; try{cfmTelCount();}catch(e){} try{loadOzCities();}catch(e){} document.getElementById('cf-modal').classList.add('show'); };
   document.getElementById('cfm-close').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
+  { const t=document.getElementById('cfm-tel'); if(t) t.oninput=cfmTelCount; }
   document.getElementById('cfm-cancel').onclick=()=>document.getElementById('cf-modal').classList.remove('show');
-  document.getElementById('cfm-parse').onclick=()=>{ const p=cfParseWhatsapp(document.getElementById('cfm-paste').value); const s=(i,v)=>{ if(v){const e=document.getElementById(i);if(e)e.value=v;} }; s('cfm-tel',p.tel); s('cfm-nom',p.nom); s('cfm-ville',p.ville); s('cfm-adr',p.adresse); if(!document.getElementById('cfm-note').value)document.getElementById('cfm-note').value=p.note; cfmVilleSync(); toast('Message analysé — vérifie les champs'); };
+  document.getElementById('cfm-parse').onclick=()=>{ const p=cfParseWhatsapp(document.getElementById('cfm-paste').value); const s=(i,v)=>{ if(v){const e=document.getElementById(i);if(e)e.value=v;} }; s('cfm-tel',p.tel); s('cfm-nom',p.nom); s('cfm-ville',p.ville); s('cfm-adr',p.adresse); if(!document.getElementById('cfm-note').value)document.getElementById('cfm-note').value=p.note; cfmVilleSync(); try{cfmTelCount();}catch(e){} toast('Message analysé — vérifie les champs'); };
   { const vel=document.getElementById('cfm-ville'); if(vel) vel.oninput=cfmVilleSync; }
   { const ec=document.getElementById('cfm-echange'); if(ec) ec.onchange=()=>{ const noteEl=document.getElementById('cfm-note'); if(!noteEl) return;
       if(ec.checked){ if(!/échange|echange/i.test(noteEl.value)){ noteEl.value=(noteEl.value.trim()?(noteEl.value.trim()+' · '):'')+'échange ()'; const pos=noteEl.value.lastIndexOf('(')+1; noteEl.focus(); try{noteEl.setSelectionRange(pos,pos);}catch(e){} } }
