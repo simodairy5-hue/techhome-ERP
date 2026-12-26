@@ -4354,7 +4354,7 @@ async function cfSendOzone(id,opts){
     nom:c.client.nom||'', tel:ozPhone(c.client.tel)||c.client.tel||'',
     ville:c.client.ville||'', adresse:c.client.adresse||'',
     note:c.client.note||'', prix:(+c.prix||0),
-    nature:valid.map(l=>l.des||l.ref).filter(Boolean).join(', ').slice(0,120),
+    nature:valid.map(l=>((+l.qte||1)>1?((+l.qte||1)+'× '):'')+(l.des||l.ref)).filter(Boolean).join(', ').slice(0,120),
     echange:(c.echange!=null)?!!c.echange:(/échange|echange/i.test(c.client.note||'')),
     open:(c.ozOpen===false)?2:1,
     fragile:c.ozFragile?1:0,
