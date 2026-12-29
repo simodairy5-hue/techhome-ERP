@@ -569,9 +569,8 @@
                 <option value="cmd">Détail : par commande</option>
                 <option value="prod">Détail : par produit</option>
               </select>
-              <select id="mv-filter" style="max-width:170px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
-                <option value="">Tous les produits</option>
-              </select>
+              <input id="mv-filter" list="mv-prod-dl" type="text" autocomplete="off" placeholder="🔍 Tous les produits — tape une réf" style="max-width:220px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+              <datalist id="mv-prod-dl"></datalist>
               <label style="font-size:12px;color:var(--muted)">Du <input id="mv-from" type="date" style="padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px"></label>
               <label style="font-size:12px;color:var(--muted)">Au <input id="mv-to" type="date" style="padding:5px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px"></label>
               <button class="btn btn-ghost btn-sm" id="mv-clear">Réinitialiser</button>
@@ -680,7 +679,7 @@
         </div>
         <div class="row" style="align-items:flex-end">
           <div class="field"><label>Produit (déjà importé)</label>
-            <select id="gd-ref"><option value="">— choisir un produit —</option></select>
+            <input id="gd-ref" list="gd-ref-dl" type="text" autocomplete="off" placeholder="🔍 Taper une référence…" style="padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px"><datalist id="gd-ref-dl"></datalist>
           </div>
           <div class="field" style="max-width:150px"><label>Durée</label>
             <select id="gd-duree">
@@ -2913,12 +2912,11 @@ function knownProducts(){
 }
 /* remplit la liste déroulante des produits (avec la durée déjà définie, s'il y en a) */
 function renderGdRefSelect(){
-  const sel=document.getElementById('gd-ref'); if(!sel) return;
+  const dl=document.getElementById('gd-ref-dl'); if(!dl) return;
   const map=settings.garDurees||{};
-  sel.innerHTML='<option value="">— choisir un produit —</option>'+
-    bcProducts().map(p=>{   // uniquement les produits du stock actuel (pas l'ancien catalogue / doublons)
+  dl.innerHTML=bcProducts().map(p=>{   // uniquement les produits du stock actuel (pas l'ancien catalogue / doublons)
       const has=map[p.ref]?` → ${map[p.ref]}`:'';
-      return `<option value="${esc(p.ref)}">${esc(p.ref)}${p.des?' — '+esc(p.des):''}${has}</option>`;
+      return `<option value="${esc(p.ref)}">${esc(p.des||'')}${has}</option>`;
     }).join('');
 }
 /* ---- gestion des durées par produit (Paramètres) ---- */
@@ -3095,7 +3093,8 @@ function renderStkProdSelect(){
   const sel=document.getElementById('mv-prod');
   if(sel){ const cur=sel.value; sel.innerHTML='<option value="">— choisir ou saisir ci-dessous —</option>'+prods.map(p=>`<option value="${esc(p.ref)}">${esc(p.ref)}${p.des?' — '+esc(p.des):''}</option>`).join(''); sel.value=cur; }
   const flt=document.getElementById('mv-filter');
-  if(flt){ const cur=flt.value; flt.innerHTML='<option value="">Tous les produits</option>'+prods.map(p=>`<option value="${esc(p.ref)}">${esc(p.ref)}</option>`).join(''); flt.value=cur; }
+  if(flt && flt.tagName==='SELECT'){ const cur=flt.value; flt.innerHTML='<option value="">Tous les produits</option>'+prods.map(p=>`<option value="${esc(p.ref)}">${esc(p.ref)}</option>`).join(''); flt.value=cur; }
+  { const dl=document.getElementById('mv-prod-dl'); if(dl) dl.innerHTML=prods.map(p=>`<option value="${esc(p.ref)}">${esc(p.des||'')}</option>`).join(''); }
 }
 /* Saisie manuelle de mouvement retirée définitivement — tout passe par les bons */
 document.getElementById('stk-sync').addEventListener('click',()=>{
@@ -3228,7 +3227,7 @@ function renderMouvements(){
   const to=document.getElementById('mv-to').value;
   const mvDetailView=document.getElementById('mv-detail')?document.getElementById('mv-detail').value:'cmd';
   let list=mouvements.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt||0)-(a.createdAt||0));
-  if(filt) list=list.filter(m=>resolveKey(m.ref)===resolveKey(filt));
+  if(filt){ const fk=resolveKey(filt); const ft=filt.trim().toLowerCase(); list=list.filter(m=>{ if(resolveKey(m.ref)===fk) return true; const hay=((m.ref||'')+' '+(m.des||'')).toLowerCase(); return ft && hay.includes(ft); }); }
   if(ftype) list=list.filter(m=>m.type===ftype);
   if(from) list=list.filter(m=>(m.date||'')>=from);
   if(to) list=list.filter(m=>(m.date||'')<=to);
@@ -3320,7 +3319,7 @@ function renderMouvements(){
   tb.querySelectorAll('.mv-sub').forEach(row=>row.onclick=e=>{ if(e.target.closest('[data-mvd]'))return; const k=row.dataset.sub; if(mvExpandedProd.has(k))mvExpandedProd.delete(k); else mvExpandedProd.add(k); renderMouvements(); });
   /* Suppression désactivée ici — on ne supprime un mouvement que depuis le bon (onglet Bons), pour garder une trace. */
 }
-document.getElementById('mv-filter').addEventListener('change',renderMouvements);
+document.getElementById('mv-filter').addEventListener('input',renderMouvements);
 ['mv-ftype','mv-from','mv-to','mv-detail'].forEach(id=>document.getElementById(id).addEventListener('change',renderMouvements));
 document.getElementById('mv-clear').addEventListener('click',()=>{ document.getElementById('mv-filter').value=''; document.getElementById('mv-ftype').value=''; document.getElementById('mv-from').value=''; document.getElementById('mv-to').value=''; renderMouvements(); });
 document.getElementById('stk-search').addEventListener('input',e=>{ stkSearch=e.target.value; renderStock(); });
