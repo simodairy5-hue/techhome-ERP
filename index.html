@@ -1777,7 +1777,8 @@ function renderHistorique(){
         const lineWarn  = unknownRef
           ? ' <span class="cmd-badge" style="background:#fef2f2;color:#b42318">⚠ réf ?</span>'
           : (grouped ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309" title="Cette ligne contient peut-être 2 produits — ouvre « Modifier » pour corriger / ajouter le 2e">⚠ 2 produits ?</span>' : '');
-        const act = annAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
+        const refAct = (!cancelled && !l.piece) ? ` <button class="btn btn-ghost btn-sm" data-blref="1" data-bid="${b.id}" data-lid="${l.lid}" title="Changer la référence en gardant la commande dans le bon (le décompte passe à la nouvelle réf, la quantité ne change pas)">Changer réf.</button>` : '';
+        const act = annAct + refAct + ` <button class="btn btn-danger btn-sm" data-ldel="1" data-bid="${b.id}" data-lid="${l.lid}">Suppr.</button>`;
         const statut = cancelled
           ? '<span class="cmd-badge" style="background:#fde8e8;color:#b42318">Annulée</span>'+(l.annuleMotif?' <span style="color:#b42318;font-size:11px">· '+esc(l.annuleMotif)+'</span>':'')
           : (l.piece ? '<span class="cmd-badge" style="background:#f5f3ff;color:#7c3aed">Pièce · hors stock</span>' : (b.stockDone ? '<span class="cmd-badge" style="background:#e6f5f3;color:#0b7a70">Livrée</span>' : '—'));
@@ -1802,6 +1803,7 @@ function renderHistorique(){
   tb.querySelectorAll('[data-cancel]').forEach(x=>x.onclick=()=>bonLineCancel(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>bonLineRestore(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-ldel]').forEach(x=>x.onclick=()=>bonLineDelete(x.dataset.bid,x.dataset.lid));
+  tb.querySelectorAll('[data-blref]').forEach(x=>x.onclick=()=>bonLineChangeRef(x.dataset.bid,x.dataset.lid));
   tb.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>loadBon(b.dataset.edit));
   tb.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>{const x=bons.find(z=>z.id===b.dataset.pdf); if(x) openBonPreview(x);});
   tb.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>duplicateBon(b.dataset.dup));
@@ -1970,6 +1972,24 @@ function stockDecompteUndo(bonId){
   toast('Décompte annulé — stock remonté ✓');
 }
 /* marquer une commande comme ANNULÉE : le produit reste en stock (re-sync), tracé dans l'historique */
+function bonLineChangeRef(bonId, lid){
+  const b=bons.find(x=>x.id===bonId); if(!b) return;
+  const l=(b.lignes||[]).find(x=>x.lid===lid); if(!l) return;
+  const cur=(l.ref||'').trim();
+  const nv=prompt('Changer la référence de cette ligne.\nLe colis reste dans le bon ; le décompte passe de l\'ancienne réf à la nouvelle (quantité inchangée : '+(l.qte||0)+').\n\nActuel : '+(cur||'(vide)')+(l.des?(' — '+l.des):''), cur);
+  if(nv===null) return;
+  const nref=stockKey((nv||'').trim());
+  if(!nref){ toast('Référence vide',true); return; }
+  if(nref===stockKey(cur)){ return; }
+  ensureProduct(nref, (typeof bcProdDes==='function'?bcProdDes(nref):'')||l.des||'');
+  const old=cur;
+  l.ref=nref; const d=(typeof bcProdDes==='function')?bcProdDes(nref):''; if(d) l.des=d;
+  try{syncBonStock(b);}catch(e){}
+  save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
+  try{logAudit('modification','Réf changée dans Bon N°'+(b.num||'?')+' : '+(old||'?')+' → '+nref+' (qté '+(l.qte||0)+')');}catch(e){}
+  renderStock(); renderHistorique();
+  toast('Référence changée — stock réajusté ('+(old||'?')+' → '+nref+')');
+}
 function bonLineCancel(bonId, lid){
   const b=bons.find(z=>z.id===bonId); if(!b||!b.stockDone) return;
   const l=(b.lignes||[]).find(x=>x.lid===lid); if(!l){ return; }
