@@ -328,7 +328,7 @@
 
         <div class="panel" style="margin-top:16px">
           <div class="panel-b btn-bar">
-            <button class="btn btn-dark" id="btn-import">📥 Importer un PDF (Speedaf / Ozon)</button>
+            <button class="btn btn-dark" id="btn-import" style="display:none">📥 Importer un PDF (Speedaf / Ozon)</button>
             <button class="btn btn-ghost" id="btn-tarif">🏷️ Appliquer le tarif catalogue</button>
             <button class="btn btn-primary" id="btn-save">💾 Enregistrer</button>
             <button class="btn btn-dark" id="btn-pdf">📄 Export PDF</button>
@@ -763,7 +763,7 @@
 
         <div class="panel" style="margin-top:16px">
           <div class="panel-b btn-bar">
-            <button class="btn btn-dark" id="g-import">📥 Importer un PDF (Speedaf / Ozon)</button>
+            <button class="btn btn-dark" id="g-import" style="display:none">📥 Importer un PDF (Speedaf / Ozon)</button>
             <button class="btn btn-primary" id="g-save">💾 Enregistrer</button>
             <button class="btn btn-dark" id="g-pdf">📄 Export PDF</button>
             <button class="btn btn-ghost" id="g-new">＋ Nouvelle fiche</button>
@@ -1292,7 +1292,7 @@ document.getElementById('l-add').addEventListener('click',()=>{
 
 function renderFormLines(){
   const box=document.getElementById('form-lines');
-  if(!current.lignes.length){ box.innerHTML='<div class="empty">Aucune ligne. Ajoute un produit ci-dessus ou importe un PDF transporteur (Speedaf / Ozon).</div>'; updateTotals(); return; }
+  if(!current.lignes.length){ box.innerHTML='<div class="empty">Aucune ligne. Ajoute un produit ci-dessus.</div>'; updateTotals(); return; }
   const P=!HIDE_PRICES;
   const grid = P ? '1fr 38px 56px 56px 54px' : '1fr 48px 54px';
   const horsRefs = P ? [...new Set(current.lignes.filter(l=>!findCatalog(l.ref,l.des)).map(l=>(l.ref||l.des||'').trim()).filter(Boolean))] : [];
@@ -3929,7 +3929,7 @@ function cfIssues(c){
 }
 function cfStatMatch(c,st){
   if(!st) return true;
-  if(st==='traite'){ if(cfTraiteSub==='asend') return c.statut==='traite'&&!c.ozSent;
+  if(st==='traite'){ if(cfTraiteSub==='asend') return c.statut==='traite'&&!c.ozSent&&!c.bonId;
                       if(cfTraiteSub==='sent')  return c.statut==='traite'&&c.ozSent;
                       return c.statut==='traite'; }
   return c.statut===st;
@@ -3946,7 +3946,7 @@ function renderConfirm(){
   { const d=cfDedupe(confirms); if(d.length!==confirms.length){ confirms=d; cfSave(); } }   // supprime les doublons (même N° Shopify)
   cfReconcileBons();   // le lien « dans un bon » suit le contenu réel des bons
   const counts={attente:0,encours:0,traite:0,annule:0,asend:0};
-  confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; if(c.statut==='traite'&&!c.ozSent) counts.asend++; });
+  confirms.forEach(c=>{ counts[c.statut]=(counts[c.statut]||0)+1; if(c.statut==='traite'&&!c.ozSent&&!c.bonId) counts.asend++; });
   document.getElementById('cf-count').textContent=confirms.length+' commande(s)';
   const fdiv=document.getElementById('cf-filters');
   const chips=[['attente','Nouvelle'],['encours','En cours'],['traite','Traité'],['annule','Annulé'],['','Toutes']];
@@ -4068,7 +4068,7 @@ function renderCfReview(){
       <button class="btn btn-dark btn-sm" id="cr-gar" style="margin-left:auto">🛡 Créer une garantie</button>
     </div>
     ${c.statut==='annule'?'<div style="margin-top:8px;font-size:12px;color:#b91c1c">🔒 Commande annulée — statut définitif (comme sur Shopify).</div>':(c.statut==='traite'?'<div style="margin-top:8px;font-size:12px;color:#0b7a70">🔒 Commande traitée — ne peut plus revenir « En cours » (comme sur Shopify).</div>':'')}
-    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.</div>'):''}
+    ${c.bonId?('<div style="margin-top:10px;font-size:12px;color:#0b7a70">✓ Incluse dans le bon du jour'+(function(){var b=bons.find(x=>x.id===c.bonId);return b&&b.num?(' N°'+esc(b.num)):'';})()+'.'+(c.ozSent?'':' <button class="btn btn-sm" style="background:#b45309;color:#fff" id="cr-detach" title="Retirer cette commande du bon (le stock remonte) pour la corriger ou la renvoyer">Retirer du bon</button>')+'</div>'):''}
     ${ozStatus}
     ${c.statutMotif?'<div style="margin-top:8px;font-size:12px;color:var(--muted)">Motif : '+esc(c.statutMotif)+'</div>':''}`;
   ['oznum','prix','nom','tel','ville','adr','note'].forEach(f=>{ const el=document.getElementById('cr-'+f); if(el) el.onchange=()=>{ cfGrab(c); if(f==='oznum' && c.ozSent) c.ozTracking=(c.ozNum||'').trim(); cfSave(); if(f==='note') cfPushShopify(c,{note:c.client.note||''}); renderConfirm(); try{if(f==='oznum')renderCfReview();}catch(e){} }; });
@@ -4115,6 +4115,20 @@ function renderCfReview(){
       try{logAudit('modification','Envoi réinitialisé — commande renvoyable ('+(c.ozNum||c.extNum||c.client.nom||'')+')');}catch(e){}
       renderCfReview(); renderConfirm(); try{renderStock();}catch(e){} try{renderHistorique();}catch(e){}
       toast('Réinitialisé — tu peux la renvoyer');
+    }; }
+  { const dt=document.getElementById('cr-detach'); if(dt) dt.onclick=()=>{
+      if(!c.bonId){ renderCfReview(); return; }
+      const b=bons.find(z=>z.id===c.bonId); const bn=(b&&b.num)?('N°'+b.num):'';
+      if(!confirm('Retirer cette commande du bon du jour '+bn+' ?\n\nLe stock décompté remonte et la commande redevient modifiable (tu pourras corriger la référence puis l\'envoyer).')) return;
+      if(b){ const cmd=(c.ozNum||c.extNum||'').trim();
+        b.lignes=(b.lignes||[]).filter(x=>((x.cmd||'').trim())!==cmd);
+        try{syncBonStock(b);}catch(e){}
+        save(KEY.bon,bons); save(KEY.mouv,mouvements); save(KEY.stock,stock);
+        try{logAudit('suppression','Commande retirée du Bon '+bn+' ('+(cmd||c.client.nom||'')+')');}catch(e){}
+      }
+      c.bonId=null; c.updatedAt=Date.now(); cfSave();
+      renderCfReview(); renderConfirm(); try{renderStock();}catch(e){} try{renderHistorique();}catch(e){}
+      toast('Retirée du bon — modifiable');
     }; }
   { const om=document.getElementById('cr-ozmanual'); if(om) om.onclick=()=>cfMarkOzoneManual(c.id); }
   document.getElementById('cr-gar').onclick=()=>cfToGarantie(c.id);
