@@ -4221,9 +4221,19 @@ function ozIncr(code){ const m=String(code||'').match(/^(.*?)(\d+)(\D*)$/); if(!
    pour qu'il soit visible AVANT l'envoi. Nouvelle/Annulé n'en consomment pas. Renvoie true si attribué. */
 /* le prochain numéro = (plus grand numéro Ozone déjà écrit) + 1 → « continue depuis le dernier » */
 function cfNextOzNum(){
-  let best='', bestKey='';
-  confirms.forEach(c=>{ const v=((c&&c.ozNum)||'').trim(); if(!v) return; const k=cfOzSortKey({ozNum:v}); if(k>bestKey){ bestKey=k; best=v; } });
-  return best?ozIncr(best):((settings.ozNext||'26n279').trim());
+  const yy=yy2();                 // année courante sur 2 chiffres, ex « 27 »
+  const pre=yy+'n';
+  // plus grande séquence DÉJÀ attribuée pour l'année courante → on continue ; sinon on démarre à 1
+  let maxSeq=0, found=false;
+  confirms.forEach(c=>{ const v=((c&&c.ozNum)||'').trim(); if(!v) return;
+    const m=v.match(/^(\d{2})n0*(\d+)$/i); if(!m) return;   // format AAn<séquence>
+    if(m[1]!==yy) return;                                    // on ne compte que l'année en cours
+    const seq=parseInt(m[2],10); if(seq>maxSeq){ maxSeq=seq; found=true; }
+  });
+  if(found) return pre+(maxSeq+1);
+  const nx=(settings.ozNext||'').trim(); const mn=nx.match(/^(\d{2})n/i);
+  if(mn && mn[1]===yy) return nx;                            // point de départ défini pour cette année
+  return pre+'1';                                            // premier numéro de l'année (ex 27n1)
 }
 function cfEnsureOzNum(c){
   if(!c || (c.ozNum||'').trim()) return false;
