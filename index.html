@@ -2018,7 +2018,7 @@ function bonIssues(b){
   (b.lignes||[]).forEach(l=>{
     if(l.annule) return;
     if(!l.ref || !String(l.ref).trim()) unknown.push(l.lid);
-    else if(splitLoose(l.des)) grouped.push(l.lid);   // marqueur « et / + » = commande groupée
+    else if(!(prodInCatalogue(l.ref)||findStock(l.ref)) && splitLoose(l.des)) grouped.push(l.lid);   // « et / + » ET réf non reconnue = à vérifier
   });
   return {grouped,unknown};
 }
