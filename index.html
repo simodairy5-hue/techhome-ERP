@@ -1313,7 +1313,7 @@ function renderFormLines(){
     const known=lineKnown(l);
     const unk=!known;                           // point rouge = pas de réf OU réf non reconnue (absente du stock)
     const hors=false;                           // (fusionné dans le point rouge « non reconnu »)
-    const grp=hasRef && !!splitLoose(l.des);    // libellé « … et … » → peut-être 2 produits
+    const grp=hasRef && !lineKnown(l) && !!splitLoose(l.des);    // « … et … » mais réf non reconnue → peut-être 2 produits
     return `
       <div class="line-row" style="grid-template-columns:${grid}">
         <div class="ld"><div>${grp?'<span style="color:#b45309;font-weight:800" title="Cette ligne contient peut-être 2 produits — clique ✎ pour corriger / ajouter le 2e">⚠ </span>':''}${unk?`<span style="color:#b91c1c" title="${hasRef?'Produit non reconnu — réf absente du stock':'Aucune référence'}">● </span>`:''}${esc(l.des)||'<i>(sans nom)</i>'}</div><div class="ref">${grp?'<span class="badge-lot" style="background:#fffbeb;color:#b45309" title="Peut contenir 2 produits">⚠ 2 produits ?</span> ':''}${l.cmd?`<span class="cmd-badge">N° ${esc(l.cmd)}</span> `:''}${esc(l.ref)||'réf ?'}${l.lot?`<span class="badge-lot">lot ${l.lotPos}/${l.lotSize}</span>`:''}${l.ville?' · '+esc(l.ville):''}</div></div>
@@ -1773,7 +1773,8 @@ function renderHistorique(){
               : `<button class="btn btn-ghost btn-sm" data-cancel="1" data-bid="${b.id}" data-lid="${l.lid}">Annuler</button>`)
           : '';
         const unknownRef= !cancelled && (!l.ref || !String(l.ref).trim());
-        const grouped   = !cancelled && !unknownRef && !!splitLoose(l.des);
+        const knownRef  = !!(l.ref && (prodInCatalogue(l.ref) || findStock(l.ref)));
+        const grouped   = !cancelled && !unknownRef && !knownRef && !!splitLoose(l.des);
         const lineWarn  = unknownRef
           ? ' <span class="cmd-badge" style="background:#fef2f2;color:#b42318">⚠ réf ?</span>'
           : (grouped ? ' <span class="cmd-badge" style="background:#fffbeb;color:#b45309" title="Cette ligne contient peut-être 2 produits — ouvre « Modifier » pour corriger / ajouter le 2e">⚠ 2 produits ?</span>' : '');
