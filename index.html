@@ -2915,9 +2915,15 @@ document.getElementById('gimp-add').onclick=()=>{
   save(KEY.gar,garanties); save(KEY.set,settings);
   renderGarHist(); renderGarDurees();
   document.getElementById('gimport-modal').classList.remove('show');
-  toast(created.length+' fiche(s) créée(s) ✓ — vérifie puis « Exporter tout en PDF »');
-  // pas d'export auto : on charge la 1re fiche pour visualiser
-  if(created.length) garLoad(created[created.length-1].id);
+  toast(created.length+' fiche(s) créée(s) ✓');
+  // imprimer tout le lot d'un coup (un seul PDF, une fiche par page)
+  if(created.length){
+    if(confirm('Imprimer / exporter les '+created.length+' fiche(s) en un seul PDF maintenant ?\n(une fiche par page)')){
+      exportGarGroupPDF(created.slice().reverse());
+    } else {
+      garLoad(created[created.length-1].id);
+    }
+  }
 };
 /* durée de garantie associée à une référence (sinon durée par défaut) */
 function dureePourRef(ref){
