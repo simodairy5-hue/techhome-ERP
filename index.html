@@ -678,7 +678,7 @@
           <div class="field" style="flex:2"></div>
         </div>
         <div class="row" style="align-items:flex-end">
-          <div class="field"><label>Produit (déjà importé)</label>
+          <div class="field"><label>Rechercher un produit</label>
             <input id="gd-ref" list="gd-ref-dl" type="text" autocomplete="off" placeholder="🔍 Taper une référence…" style="padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px"><datalist id="gd-ref-dl"></datalist>
           </div>
           <div class="field" style="max-width:150px"><label>Durée</label>
@@ -692,7 +692,7 @@
           </div>
           <div class="field" style="max-width:130px"><label>&nbsp;</label><button class="btn btn-dark btn-block" id="gd-add">+ Ajouter</button></div>
         </div>
-        <div class="hint" style="margin:6px 0">La liste se remplit avec les produits vus dans tes imports. Choisis-en un et attribue sa durée — pas besoin de taper la référence.</div>
+        <div class="hint" style="margin:6px 0">Tape une référence pour <b>filtrer la liste ci-dessous</b>, puis change la durée directement sur la ligne du produit. Le repère indique si une durée a déjà été définie ou si c’est la durée par défaut.</div>
         <div class="divider"></div>
         <table class="data" id="gd-table" style="display:none">
           <thead><tr><th>Référence</th><th>Durée</th><th class="tright">Action</th></tr></thead>
@@ -2944,16 +2944,34 @@ function renderGdRefSelect(){
     }).join('');
 }
 /* ---- gestion des durées par produit (Paramètres) ---- */
+let gdFilter='';
 function renderGarDurees(){
   const map=settings.garDurees||{};
-  const keys=Object.keys(map);
+  const def=settings.garDuree||'1 an';
+  // union : tous les produits du stock + réfs ayant une durée définie mais absentes du stock
+  const prods=bcProducts(); const seen={}; const rows=[];
+  prods.forEach(p=>{ seen[p.ref]=1; rows.push({ref:p.ref,des:p.des||'',dur:map[p.ref]||'',set:!!map[p.ref]}); });
+  Object.keys(map).forEach(k=>{ if(!seen[k]) rows.push({ref:k,des:'',dur:map[k],set:true}); });
+  rows.sort((a,b)=>a.ref.localeCompare(b.ref));
+  const fRef=(gdFilter||'').toUpperCase().replace(/\s+/g,'');
+  const fTxt=(gdFilter||'').toUpperCase();
+  const shown=fRef?rows.filter(r=>r.ref.toUpperCase().replace(/\s+/g,'').includes(fRef) || (r.des||'').toUpperCase().includes(fTxt)):rows;
   const tb=document.querySelector('#gd-table tbody');
-  document.getElementById('gd-table').style.display=keys.length?'table':'none';
-  document.getElementById('gd-empty').style.display=keys.length?'none':'block';
-  tb.innerHTML=keys.sort().map(k=>`
-    <tr><td style="font-weight:600">${esc(k)}</td><td>${esc(map[k])}</td>
-    <td class="tright"><button class="btn btn-danger btn-sm" data-gdd="${esc(k)}">Suppr.</button></td></tr>`).join('');
-  tb.querySelectorAll('[data-gdd]').forEach(b=>b.onclick=()=>{ delete settings.garDurees[b.dataset.gdd]; save(KEY.set,settings); renderGarDurees(); renderGdRefSelect(); });
+  const tbl=document.getElementById('gd-table'), emp=document.getElementById('gd-empty');
+  tbl.style.display=shown.length?'table':'none';
+  emp.style.display=shown.length?'none':'block';
+  emp.textContent = gdFilter ? ('Aucun produit ne correspond à « '+gdFilter+' ».') : 'Aucun produit dans le stock pour le moment.';
+  const opts=['3 mois','6 mois','1 an','2 ans','Sans garantie'];
+  tb.innerHTML=shown.map(r=>{
+    const cur=r.set?r.dur:def;
+    const sel='<select class="gd-rowdur" data-ref="'+esc(r.ref)+'" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px">'+opts.map(o=>'<option value="'+o+'"'+(o===cur?' selected':'')+'>'+o+'</option>').join('')+'</select>';
+    const badge=r.set?'<span class="pill" style="background:#dcfce7;color:#166534;margin-left:8px">défini</span>':'<span class="pill" style="background:#f1f5f9;color:#64748b;margin-left:8px">par défaut</span>';
+    const act=r.set?'<button class="btn btn-danger btn-sm" data-gdd="'+esc(r.ref)+'">Réinit.</button>':'';
+    return '<tr><td style="font-weight:600">'+esc(r.ref)+(r.des?'<div class="v" style="font-weight:400;color:var(--muted);font-size:11px">'+esc(r.des)+'</div>':'')+'</td>'+
+      '<td>'+sel+badge+'</td><td class="tright">'+act+'</td></tr>';
+  }).join('');
+  tb.querySelectorAll('.gd-rowdur').forEach(se=>se.onchange=()=>{ settings.garDurees[se.dataset.ref]=se.value; save(KEY.set,settings); renderGarDurees(); renderGdRefSelect(); toast('Durée mise à jour ✓'); });
+  tb.querySelectorAll('[data-gdd]').forEach(b=>b.onclick=()=>{ delete settings.garDurees[b.dataset.gdd]; save(KEY.set,settings); renderGarDurees(); renderGdRefSelect(); toast('Durée réinitialisée (par défaut)'); });
   document.getElementById('s-gar-duree').value=settings.garDuree||'1 an';
   renderGdRefSelect();
 }
@@ -2961,12 +2979,13 @@ function addGarDuree(ref,duree){
   const k=(ref||'').toUpperCase().replace(/\s+/g,''); if(!k) return false;
   settings.garDurees[k]=duree||'1 an'; return true;
 }
+document.getElementById('gd-ref').addEventListener('input',e=>{ gdFilter=e.target.value; renderGarDurees(); });
 document.getElementById('gd-add').addEventListener('click',()=>{
   const ref=document.getElementById('gd-ref').value;
   if(!ref){ toast('Choisis un produit dans la liste',true); return; }
   addGarDuree(ref, document.getElementById('gd-duree').value);
   save(KEY.set,settings); renderGarDurees();
-  document.getElementById('gd-ref').value='';
+  document.getElementById('gd-ref').value=''; gdFilter='';
   toast('Durée enregistrée ✓');
 });
 document.getElementById('s-gar-duree').addEventListener('change',e=>{ settings.garDuree=e.target.value; save(KEY.set,settings); });
