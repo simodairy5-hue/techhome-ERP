@@ -2833,6 +2833,7 @@ document.getElementById('gpdf-file').addEventListener('change', async e=>{
   try{
     const colisList=await readSpeedafColis(f);
     // 1 fiche par colis (par client). Produit = article(s) du colis.
+    gBonGarDate=null;
     gParsed=colisList.map(c=>{
       const its=c.items && c.items.length ? c.items : [{ref:'',des:c.rawDes||''}];
       return {
@@ -2849,8 +2850,8 @@ const DUR_OPTS=['3 mois','6 mois','1 an','2 ans','Sans garantie'];
 function durSelectHTML(cls,ref,val){
   return `<select class="${cls}" data-ref="${esc(ref)}">${DUR_OPTS.map(o=>`<option value="${o}"${o===val?' selected':''}>${o}</option>`).join('')}</select>`;
 }
-function renderGarImport(){
-  document.getElementById('gimp-title').textContent='Clients détectés ('+gParsed.length+')';
+function renderGarImport(titleText){
+  document.getElementById('gimp-title').textContent=titleText||('Clients détectés ('+gParsed.length+')');
   // produits sans durée définie → à attribuer
   const map=settings.garDurees||{}, seen={}, newRefs=[];
   gParsed.forEach(c=>{ const k=(c.ref||'').toUpperCase().replace(/\s+/g,''); if(!k||seen[k]) return; seen[k]=1; if(!map[k]) newRefs.push({ref:k,des:c.des}); });
@@ -2902,7 +2903,7 @@ document.getElementById('gimp-add').onclick=()=>{
   sel.forEach(c=>{
     const g={ id:uid(), createdAt:Date.now(),
       num:String(settings.garNext||1),
-      date:todayISO(),
+      date:gBonGarDate||todayISO(),
       client:c.client, tel:c.tel, ville:c.ville,
       ref:c.ref, des:c.des, serie:'',
       duree:dureePourRef(c.ref),                 // durée propre à la référence
@@ -4428,39 +4429,25 @@ async function cfSendOzone(id,opts){
   }
   if(!opts.batch) renderConfirm();
 }
-/* Crée en vrac une fiche de garantie pour chaque produit livré d'un bon (client repris de la commande) */
+/* Prévisualiser puis créer les garanties d'un bon : ouvre la modale d'aperçu (sélection + durées) */
+let gBonGarDate=null;
 function bonToGaranties(bonId){
   const b=bons.find(x=>x.id===bonId); if(!b) return;
   const lines=(b.lignes||[]).filter(l=>!l.annule && !l.piece && ((l.ref||'').trim()||(l.des||'').trim()));
   if(!lines.length){ toast('Aucun produit garantissable dans ce bon',true); return; }
-  const done=new Set((garanties||[]).filter(g=>g.bonId===b.id).map(g=>(g.cmd||'')+'|'+stockKey(g.ref||'')));
-  const map=settings.garDurees||{};
-  const toDo=lines.filter(l=>!done.has((l.cmd||'')+'|'+stockKey(l.ref||'')));
-  if(!toDo.length){ toast('Les garanties de ce bon ont déjà été créées',true); return; }
-  const skipped=lines.length-toDo.length;
-  if(!confirm('Créer '+toDo.length+' fiche(s) de garantie depuis le bon N°'+(b.num||'?')+' ?'+(skipped?('\n('+skipped+' déjà créée(s), ignorée(s))'):''))) return;
-  const created=[];
-  toDo.forEach(l=>{
+  gParsed=lines.map(l=>{
     const cmd=(l.cmd||'').trim();
-    const conf=confirms.find(c=>((c.ozNum||c.extNum||'').trim())===cmd && cmd);
-    const dur=map[resolveKey(l.ref)]||map[l.ref]||'1 an';
-    const g={ id:uid(), createdAt:Date.now(),
-      num:String(settings.garNext||1),
-      date:b.date||todayISO(),
-      client: (conf&&conf.client&&conf.client.nom)||'',
-      tel: (conf&&conf.client&&conf.client.tel)||'',
-      ville: (conf&&conf.client&&conf.client.ville)||'',
-      ref:(l.ref||'').trim(), des:(l.des||'').trim(), serie:'',
-      duree:dur, conditions:settings.garConditions||CONDITIONS_DEFAUT,
-      cmd:cmd, bonId:b.id, bonNum:b.num||'' };
-    garanties.unshift(g); created.push(g);
-    settings.garNext=(parseInt(settings.garNext)||1)+1;
+    const conf=cmd?confirms.find(c=>((c.ozNum||c.extNum||'').trim())===cmd):null;
+    return {
+      client:(conf&&conf.client&&conf.client.nom)||'',
+      tel:(conf&&conf.client&&conf.client.tel)||'',
+      ville:(conf&&conf.client&&conf.client.ville)||'',
+      ref:(l.ref||'').trim(),
+      des:(l.des||'').trim()
+    };
   });
-  save(KEY.gar,garanties); save(KEY.set,settings);
-  try{logAudit('creation','Garanties en vrac — Bon N°'+(b.num||'?')+' : '+created.length+' fiche(s)');}catch(e){}
-  try{renderGarHist();}catch(e){} try{renderGarSelect();}catch(e){}
-  toast(created.length+' fiche(s) de garantie créée(s) ✓');
-  if(confirm('Exporter les '+created.length+' fiches en PDF maintenant ?')){ try{exportGarGroupPDF(created.slice().reverse());}catch(e){} }
+  gBonGarDate=b.date||todayISO();
+  renderGarImport('Garanties du bon N°'+(b.num||'?')+' ('+gParsed.length+')');
 }
 function cfToGarantie(id){
   const c=cfFind(id); if(!c)return; cfGrab(c);
