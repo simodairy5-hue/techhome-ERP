@@ -720,6 +720,7 @@
               <button class="btn btn-ghost btn-sm" id="g-batch-next">Suivante ▶</button>
               <button class="btn btn-dark btn-sm" id="g-batch-export" style="margin-left:6px">🖨 Exporter le lot</button>
             </div>
+            <div id="g-batchlist" style="display:none;margin-top:8px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;max-height:260px;overflow:auto"></div>
             <div class="divider"></div>
             <div class="row">
               <div class="field"><label>N° de garantie</label><input id="g-num" type="text"></div>
@@ -2782,6 +2783,27 @@ function garBatchSync(id){
     document.getElementById('g-batch-prev').disabled=(i===0);
     document.getElementById('g-batch-next').disabled=(i===garBatch.length-1);
   } else bar.style.display='none';
+  renderGarBatchRecap();
+}
+function renderGarBatchRecap(){
+  const box=document.getElementById('g-batchlist'); if(!box) return;
+  if(garBatch.length<2){ box.style.display='none'; box.innerHTML=''; return; }
+  box.style.display='block';
+  const rows=garBatch.map((id,idx)=>{
+    const g=garanties.find(z=>z.id===id); if(!g) return '';
+    const cur=idx===garBatchIdx;
+    return '<tr class="gbl-row" data-idx="'+idx+'" style="cursor:pointer;'+(cur?'background:#dbeafe':'')+'">'
+      +'<td style="padding:5px 8px;'+(cur?'font-weight:700':'')+'">'+(idx+1)+'. '+esc(g.client||'?')+'<div class="v" style="font-size:10.5px;color:var(--muted);font-weight:400">'+esc(g.ref||g.des||'')+(g.ville?(' · '+esc(g.ville)):'')+'</div></td>'
+      +'<td style="padding:5px 8px;white-space:nowrap;text-align:right">'+esc(g.duree||'')+'</td></tr>';
+  }).join('');
+  box.innerHTML='<div style="font-size:11.5px;font-weight:700;color:#1e40af;margin:0 0 5px">Récapitulatif du lot — '+garBatch.length+' fiche(s)</div>'
+    +'<table class="data" style="width:100%;font-size:12px"><tbody>'+rows+'</tbody></table>';
+  box.querySelectorAll('.gbl-row').forEach(r=>r.onclick=()=>{
+    const i=+r.dataset.idx;
+    if(i===garBatchIdx) return;
+    if(curGar.id){ const saved=garSave(); if(!saved) return; } // enregistre avant de changer
+    garLoad(garBatch[i]);
+  });
 }
 function showGarBatch(ids){
   garBatch=(ids||[]).slice(); garBatchIdx=0;
