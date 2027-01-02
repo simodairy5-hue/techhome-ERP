@@ -714,6 +714,11 @@
             <div class="field"><label>Afficher une fiche enregistrée</label>
               <select id="g-select"><option value="">— Nouvelle fiche —</option></select>
             </div>
+            <div id="g-batchnav" style="display:none;margin-top:8px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:7px 10px;align-items:center;justify-content:space-between;gap:8px">
+              <button class="btn btn-ghost btn-sm" id="g-batch-prev">◀ Précédente</button>
+              <span id="g-batch-pos" style="font-weight:700;font-size:12px;color:#1e40af"></span>
+              <button class="btn btn-ghost btn-sm" id="g-batch-next">Suivante ▶</button>
+            </div>
             <div class="divider"></div>
             <div class="row">
               <div class="field"><label>N° de garantie</label><input id="g-num" type="text"></div>
@@ -2765,6 +2770,31 @@ function garDocHTML(g){
 function renderGarDoc(){ document.getElementById('gdoc').innerHTML=garDocHTML(buildGarFromForm()); }
 
 /* liste déroulante « Afficher une fiche enregistrée » */
+/* ---- navigation d'un lot de fiches créées en vrac (pour vérifier/corriger chacune) ---- */
+let garBatch=[], garBatchIdx=0;
+function garBatchSync(id){
+  const bar=document.getElementById('g-batchnav'); if(!bar) return;
+  const i=id?garBatch.indexOf(id):-1;
+  if(garBatch.length>1 && i>=0){
+    garBatchIdx=i; bar.style.display='flex';
+    document.getElementById('g-batch-pos').textContent='Fiche '+(i+1)+' / '+garBatch.length+' du lot — vérifie puis Enregistrer';
+    document.getElementById('g-batch-prev').disabled=(i===0);
+    document.getElementById('g-batch-next').disabled=(i===garBatch.length-1);
+  } else bar.style.display='none';
+}
+function showGarBatch(ids){
+  garBatch=(ids||[]).slice(); garBatchIdx=0;
+  if(garBatch.length) garLoad(garBatch[0]); // garLoad -> garBatchSync affiche la barre
+}
+function garBatchGo(delta){
+  if(garBatch.length<2) return;
+  if(curGar.id){ const saved=garSave(); if(!saved) return; } // enregistre les corrections avant de changer
+  const i=garBatchIdx+delta;
+  if(i<0||i>=garBatch.length) return;
+  garLoad(garBatch[i]);
+}
+document.getElementById('g-batch-prev').addEventListener('click',()=>garBatchGo(-1));
+document.getElementById('g-batch-next').addEventListener('click',()=>garBatchGo(1));
 function renderGarSelect(){
   const sel=document.getElementById('g-select'); if(!sel) return;
   const cur=curGar.id||'';
@@ -2794,6 +2824,7 @@ function garReset(){
   document.getElementById('g-duree-custom').value='';
   document.getElementById('g-conditions').value=settings.garConditions||CONDITIONS_DEFAUT;
   document.getElementById('g-editBadge').style.display='none';
+  garBatch=[]; garBatchSync(null);
   renderGarDoc();
 }
 function garSave(){
@@ -2920,9 +2951,9 @@ document.getElementById('gimp-add').onclick=()=>{
   if(created.length){
     if(confirm('Imprimer / exporter les '+created.length+' fiche(s) en un seul PDF maintenant ?\n(une fiche par page)')){
       exportGarGroupPDF(created.slice().reverse());
-    } else {
-      garLoad(created[created.length-1].id);
     }
+    // ouvre le formulaire sur la 1re fiche + navigation ◀ ▶ pour vérifier/corriger chacune
+    showGarBatch(created.map(g=>g.id));
   }
 };
 /* durée de garantie associée à une référence (sinon durée par défaut) */
@@ -3061,6 +3092,7 @@ function garLoad(id){
   document.getElementById('g-editBadge').style.display='inline-block';
   const gs=document.getElementById('g-select'); if(gs) gs.value=g.id;
   renderGarDoc();
+  garBatchSync(g.id);
   document.querySelector('.tab[data-view="garantie"]').click();
 }
 
