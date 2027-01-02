@@ -1759,6 +1759,7 @@ function renderHistorique(){
         <button class="btn btn-ghost btn-sm" data-edit="${b.id}">Modifier</button>
         <button class="btn btn-dark btn-sm" data-pdf="${b.id}">PDF</button>
         <button class="btn btn-ghost btn-sm" data-dup="${b.id}">Dupliquer</button>
+        <button class="btn btn-ghost btn-sm" data-gar="${b.id}" title="Créer une fiche de garantie pour chaque produit livré de ce bon">🛡 Garanties</button>
         <button class="btn btn-danger btn-sm" data-del="${b.id}">Suppr.</button>
       </td>
     </tr>`;
@@ -1808,6 +1809,7 @@ function renderHistorique(){
   tb.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>loadBon(b.dataset.edit));
   tb.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>{const x=bons.find(z=>z.id===b.dataset.pdf); if(x) openBonPreview(x);});
   tb.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>duplicateBon(b.dataset.dup));
+  tb.querySelectorAll('[data-gar]').forEach(b=>b.onclick=()=>bonToGaranties(b.dataset.gar));
   tb.querySelectorAll('[data-dec]').forEach(btn=>btn.onclick=()=>{ const bb=bons.find(z=>z.id===btn.dataset.dec); const mo=(bb&&CANAUX[bb.canal]&&CANAUX[bb.canal].motif)||'vente'; stockDecompte(btn.dataset.dec, mo); });
   tb.querySelectorAll('[data-undo]').forEach(btn=>btn.onclick=()=>stockDecompteUndo(btn.dataset.undo));
   tb.querySelectorAll('[data-arch]').forEach(btn=>btn.onclick=()=>archiveBon(btn.dataset.arch));
@@ -4425,6 +4427,40 @@ async function cfSendOzone(id,opts){
     if(!opts.batch) toast('Envoi Ozone échoué',true);
   }
   if(!opts.batch) renderConfirm();
+}
+/* Crée en vrac une fiche de garantie pour chaque produit livré d'un bon (client repris de la commande) */
+function bonToGaranties(bonId){
+  const b=bons.find(x=>x.id===bonId); if(!b) return;
+  const lines=(b.lignes||[]).filter(l=>!l.annule && !l.piece && ((l.ref||'').trim()||(l.des||'').trim()));
+  if(!lines.length){ toast('Aucun produit garantissable dans ce bon',true); return; }
+  const done=new Set((garanties||[]).filter(g=>g.bonId===b.id).map(g=>(g.cmd||'')+'|'+stockKey(g.ref||'')));
+  const map=settings.garDurees||{};
+  const toDo=lines.filter(l=>!done.has((l.cmd||'')+'|'+stockKey(l.ref||'')));
+  if(!toDo.length){ toast('Les garanties de ce bon ont déjà été créées',true); return; }
+  const skipped=lines.length-toDo.length;
+  if(!confirm('Créer '+toDo.length+' fiche(s) de garantie depuis le bon N°'+(b.num||'?')+' ?'+(skipped?('\n('+skipped+' déjà créée(s), ignorée(s))'):''))) return;
+  const created=[];
+  toDo.forEach(l=>{
+    const cmd=(l.cmd||'').trim();
+    const conf=confirms.find(c=>((c.ozNum||c.extNum||'').trim())===cmd && cmd);
+    const dur=map[resolveKey(l.ref)]||map[l.ref]||'1 an';
+    const g={ id:uid(), createdAt:Date.now(),
+      num:String(settings.garNext||1),
+      date:b.date||todayISO(),
+      client: (conf&&conf.client&&conf.client.nom)||'',
+      tel: (conf&&conf.client&&conf.client.tel)||'',
+      ville: (conf&&conf.client&&conf.client.ville)||'',
+      ref:(l.ref||'').trim(), des:(l.des||'').trim(), serie:'',
+      duree:dur, conditions:settings.garConditions||CONDITIONS_DEFAUT,
+      cmd:cmd, bonId:b.id, bonNum:b.num||'' };
+    garanties.unshift(g); created.push(g);
+    settings.garNext=(parseInt(settings.garNext)||1)+1;
+  });
+  save(KEY.gar,garanties); save(KEY.set,settings);
+  try{logAudit('creation','Garanties en vrac — Bon N°'+(b.num||'?')+' : '+created.length+' fiche(s)');}catch(e){}
+  try{renderGarHist();}catch(e){} try{renderGarSelect();}catch(e){}
+  toast(created.length+' fiche(s) de garantie créée(s) ✓');
+  if(confirm('Exporter les '+created.length+' fiches en PDF maintenant ?')){ try{exportGarGroupPDF(created.slice().reverse());}catch(e){} }
 }
 function cfToGarantie(id){
   const c=cfFind(id); if(!c)return; cfGrab(c);
